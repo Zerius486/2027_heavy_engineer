@@ -8,9 +8,14 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
+#include "alg_feedforward.h"
 #include "alg_kinetics.h"
+#include "alg_pid.h"
+#include "alg_power.h"
+#include "dev_dji_motor.h"
 #include "stm32h7xx_hal.h"
 
 // 板卡角色枚举
@@ -97,6 +102,125 @@ typedef struct
   float max_frequency;  // 最大发射频率（Hz）
 } AppShootConfig;
 
+// 底盘麦轮下标（轮序与 alg_kinetics.h 一致）
+typedef enum
+{
+  kAppWheelLf = 0, // 左前
+  kAppWheelLb = 1, // 左后
+  kAppWheelRb = 2, // 右后
+  kAppWheelRf = 3, // 右前
+  kAppWheelCount = 4,
+} AppWheelIndex;
+
+// 摩擦轮下标
+typedef enum
+{
+  kAppFrictionLeft = 0,  // 左摩擦轮
+  kAppFrictionRight = 1, // 右摩擦轮
+  kAppFrictionCount = 2,
+} AppFrictionIndex;
+
+// 整车电机映射与机械标定总配置
+typedef struct
+{
+  AppMotorConfig chassis[kAppWheelCount];           // 底盘4×M3508
+  AppMotorConfig gimbal_yaw;                        // 云台Yaw DM4310
+  AppMotorConfig gimbal_pitch;                      // 云台Pitch DM4310
+  AppMotorConfig shoot_friction[kAppFrictionCount]; // 发射2×无减速箱M3508
+  AppMotorConfig shoot_dial;                        // 拨弹盘DM4310
+} AppRobotMotorMap;
+
+// 底盘控制与功率限制配置
+typedef struct
+{
+  DjiMotorLadrcConfig wheel_ladrc;     // 麦轮速度环 1 阶 LADRC 参数
+  PidConfig follow_pid;                // 云台跟随旋转角速度 PID（rad -> rad/s）
+  float vx_rise_rate;                  // 前向加速斜坡上限（m/s^2）
+  float vx_fall_rate;                  // 前向减速斜坡上限（m/s^2）
+  float vy_rise_rate;                  // 横向加速斜坡上限（m/s^2）
+  float vy_fall_rate;                  // 横向减速斜坡上限（m/s^2）
+  float omega_rise_rate;               // 旋转角加速斜坡上限（rad/s^2）
+  float omega_fall_rate;               // 旋转角减速斜坡上限（rad/s^2）
+  float spin_omega;                    // 小陀螺角速度目标（rad/s）
+  float max_wheel_rotor_omega;         // 单轮转子角速度限幅（rad/s）
+  PowerMotorModel motor_power_model;   // M3508 转子侧四参数功率模型
+  PowerBudgetConfig power_budget;      // 裁判缓冲能量预算配置
+  float fallback_power_limit;          // 裁判系统离线时底盘兜底功率上限（W）
+  float fallback_buffer_energy;        // 裁判系统离线时等效缓冲能量（J）
+} AppChassisControlConfig;
+
+// 云台控制、重力前馈与 DM4310 状态机节奏配置
+typedef struct
+{
+  PidConfig yaw_pos_pid;          // Yaw 位置外环 PID（rad -> rad/s）
+  PidConfig yaw_vel_pid;          // Yaw 速度内环 PID（rad/s -> Nm）
+  GimbalFeedforwardConfig yaw_ff; // Yaw 双级前馈配置
+  float yaw_torque_max;           // Yaw MIT 输出力矩限幅（Nm）
+  bool use_imu_yaw_comp;          // 是否启用底盘 IMU 世界系 Yaw 补偿
+
+  PidConfig pitch_pos_pid;          // Pitch 位置外环 PID（rad -> rad/s）
+  PidConfig pitch_vel_pid;          // Pitch 速度内环 PID（rad/s -> Nm）
+  GimbalFeedforwardConfig pitch_ff; // Pitch 双级前馈配置（含重力补偿）
+  float pitch_torque_max;           // Pitch MIT 输出力矩限幅（Nm）
+
+  uint32_t dm_probe_period_ms;        // DM4310 离线/未初始化探测周期（ms）
+  uint32_t dm_enable_retry_ms;        // DM4310 使能重试周期（ms）
+  uint32_t dm_clear_err_retry_ms;     // DM4310 清错重试周期（ms）
+  uint32_t dm_safe_disable_period_ms; // DM4310 失能保活周期（ms）
+} AppGimbalControlConfig;
+
+// 发射机构控制、卡弹反转与热量保护配置
+typedef struct
+{
+  DjiMotorLadrcConfig friction_ladrc; // 无减速箱 M3508 速度环 LADRC 参数
+  float friction_ramp_rise_rate;      // 摩擦轮升速斜坡（rad/s^2）
+  float friction_ramp_fall_rate;      // 摩擦轮降速斜坡（rad/s^2）
+  float friction_ready_tolerance;     // 摩擦轮就绪误差阈值（rad/s）
+  float friction_min_fire_omega;      // 允许拨弹最低摩擦轮转速（rad/s）
+
+  PidConfig dial_pos_pid; // 拨弹盘位置外环 PID（rad -> rad/s）
+  PidConfig dial_vel_pid; // 拨弹盘速度内环 PID（rad/s -> Nm）
+  float dial_torque_max;  // 拨弹盘 MIT 输出力矩限幅（Nm）
+
+  float jam_angle_err_rad;   // 卡弹判定角度误差阈值（rad）
+  float jam_omega_thresh;    // 卡弹判定角速度上限（rad/s）
+  float jam_torque_thresh;   // 卡弹判定力矩下限（Nm）
+  uint32_t jam_detect_ms;    // 卡弹持续确认时长（ms）
+  float unjam_reverse_angle; // 卡弹退弹回转角度（rad）
+  uint32_t unjam_duration_ms;// 退弹动作持续时长（ms）
+
+  bool is_42mm_shooter;           // false: 17mm 热量口; true: 42mm 热量口
+  uint16_t heat_margin;           // 发弹前预留热量裕量
+  bool allow_fire_without_referee;// 裁判系统离线时是否允许发弹（调试台架用）
+} AppShootControlConfig;
+
+// 遥控器与键鼠输入映射配置
+typedef struct
+{
+  int16_t stick_deadband;      // 摇杆死区（原始通道计数）
+  float stick_full_scale;      // 摇杆满量程（660.0f）
+  float rc_yaw_rate_max;       // 遥控器 Yaw 最大角速度（rad/s）
+  float rc_pitch_rate_max;     // 遥控器 Pitch 最大角速度（rad/s）
+  float mouse_yaw_sens;        // 鼠标 X 灵敏度（rad/count）
+  float mouse_pitch_sens;      // 鼠标 Y 灵敏度（rad/count）
+  float mouse_pitch_dir;       // 鼠标 Pitch 方向（+1 或 -1）
+  float mouse_precision_scale; // 右键精细瞄准倍率
+  float kb_normal_speed_scale; // 键盘常规移动速度倍率
+  float kb_boost_speed_scale;  // Shift 加速倍率
+  float kb_slow_speed_scale;   // Ctrl 慢速倍率
+  uint32_t burst_hold_ms;      // 长按触发连发的判定时间（ms）
+  int16_t wheel_spin_threshold;// 遥控器拨轮触发小陀螺阈值
+} AppInputConfig;
+
+// 整车控制调参总配置
+typedef struct
+{
+  AppChassisControlConfig chassis;
+  AppGimbalControlConfig gimbal;
+  AppShootControlConfig shoot;
+  AppInputConfig input;
+} AppRobotTuningConfig;
+
 extern const AppRobotConfig g_app_robot_config;
 extern const AppTaskConfig g_app_task_config;
 extern const AppCommunicationConfig g_app_communication_config;
@@ -104,6 +228,8 @@ extern const AppCommunicationConfig g_app_communication_config;
 extern const AppChassisConfig g_app_chassis_config;
 extern const AppGimbalConfig g_app_gimbal_config;
 extern const AppShootConfig g_app_shoot_config;
+extern const AppRobotMotorMap g_app_motor_map;
+extern const AppRobotTuningConfig g_app_tuning_config;
 
 void AppConfigInit(void);
 

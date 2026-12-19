@@ -1,0 +1,803 @@
+#include <assert.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "alg_conversion.h"
+#include "alg_crc.h"
+#include "app_config.h"
+#include "app_referee.h"
+#include "app_robot_ctrl.h"
+#include "app_task.h"
+#include "dev_bmi088.h"
+#include "dev_dji_dt7.h"
+#include "dev_peripheral.h"
+#include "stm32h7xx_hal.h"
+
+const AppTaskConfig g_app_task_config = {
+    .manager_period_ms = 10U,
+    .gimbal_period_ms = 1U,
+    .chassis_period_ms = 1U,
+    .shoot_period_ms = 1U,
+};
+
+static bool NearF(float a, float b, float tol)
+{
+  return fabsf(a - b) <= tol;
+}
+
+typedef struct
+{
+  uint32_t std_id;
+  uint8_t data[8];
+  uint32_t count;
+} CanMailbox;
+
+typedef struct
+{
+  CanMailbox chassis_group;
+  CanMailbox dm_yaw;
+  CanMailbox dm_pitch;
+  CanMailbox friction_group;
+  CanMailbox dm_dial;
+} TestCanBus;
+
+static int s_bus_chassis = 1;
+static int s_bus_gimbal = 2;
+static int s_bus_shoot = 3;
+static TestCanBus s_can_log;
+
+static bool TestCanSend(void *bus, uint32_t std_id, const uint8_t data[8])
+{
+  CanMailbox *dst = NULL;
+  if (bus == &s_bus_chassis && std_id == 0x200U)
+  {
+    dst = &s_can_log.chassis_group;
+  }
+  else if (bus == &s_bus_gimbal && std_id == 0x001U)
+  {
+    dst = &s_can_log.dm_yaw;
+  }
+  else if (bus == &s_bus_gimbal && std_id == 0x002U)
+  {
+    dst = &s_can_log.dm_pitch;
+  }
+  else if (bus == &s_bus_shoot && std_id == 0x200U)
+  {
+    dst = &s_can_log.friction_group;
+  }
+  else if (bus == &s_bus_shoot && std_id == 0x003U)
+  {
+    dst = &s_can_log.dm_dial;
+  }
+  if (dst != NULL)
+  {
+    dst->std_id = std_id;
+    memcpy(dst->data, data, 8U);
+    dst->count++;
+  }
+  return true;
+}
+
+static void BuildDt7Frame(int16_t ch0_off, int16_t ch1_off, int16_t ch2_off,
+                          int16_t ch3_off, uint8_t sw1, uint8_t sw2,
+                          int16_t wheel_off, int16_t mx, int16_t my, uint8_t ml,
+                          uint8_t mr, uint16_t keys, uint8_t out[18])
+{
+  uint16_t ch0 = (uint16_t)(ch0_off + kRcChValueOffset);
+  uint16_t ch1 = (uint16_t)(ch1_off + kRcChValueOffset);
+  uint16_t ch2 = (uint16_t)(ch2_off + kRcChValueOffset);
+  uint16_t ch3 = (uint16_t)(ch3_off + kRcChValueOffset);
+  uint16_t wheel = (uint16_t)(wheel_off + kRcChValueOffset);
+
+  out[0] = (uint8_t)(ch0 & 0xFFU);
+  out[1] = (uint8_t)(((ch0 >> 8) & 0x07U) | ((ch1 & 0x1FU) << 3));
+  out[2] = (uint8_t)(((ch1 >> 5) & 0x3FU) | ((ch2 & 0x03U) << 6));
+  out[3] = (uint8_t)((ch2 >> 2) & 0xFFU);
+  out[4] = (uint8_t)(((ch2 >> 10) & 0x01U) | ((ch3 & 0x7FU) << 1));
+  out[5] = (uint8_t)(((ch3 >> 7) & 0x0FU) | ((sw2 & 0x03U) << 4) |
+                     ((sw1 & 0x03U) << 6));
+  out[6] = (uint8_t)((uint16_t)mx & 0xFFU);
+  out[7] = (uint8_t)((uint16_t)mx >> 8);
+  out[8] = (uint8_t)((uint16_t)my & 0xFFU);
+  out[9] = (uint8_t)((uint16_t)my >> 8);
+  out[10] = 0U;
+  out[11] = 0U;
+  out[12] = ml;
+  out[13] = mr;
+  out[14] = (uint8_t)(keys & 0xFFU);
+  out[15] = (uint8_t)(keys >> 8);
+  out[16] = (uint8_t)(wheel & 0xFFU);
+  out[17] = (uint8_t)(wheel >> 8);
+}
+
+static void FeedDt7(int16_t ch0, int16_t ch1, int16_t ch2, int16_t ch3,
+                    uint8_t sw1, uint8_t sw2, int16_t wheel, int16_t mx,
+                    int16_t my, uint8_t ml, uint8_t mr, uint16_t keys)
+{
+  uint8_t frame[18];
+  BuildDt7Frame(ch0, ch1, ch2, ch3, sw1, sw2, wheel, mx, my, ml, mr, keys,
+                frame);
+  Dt7RxCallback(frame, 18U);
+}
+
+static void BuildDjiRxFrame(uint16_t encoder, int16_t rpm, int16_t current_u,
+                            uint8_t temp, uint8_t rx[8])
+{
+  rx[0] = (uint8_t)(encoder >> 8);
+  rx[1] = (uint8_t)(encoder & 0xFFU);
+  rx[2] = (uint8_t)((uint16_t)rpm >> 8);
+  rx[3] = (uint8_t)((uint16_t)rpm & 0xFFU);
+  rx[4] = (uint8_t)((uint16_t)current_u >> 8);
+  rx[5] = (uint8_t)((uint16_t)current_u & 0xFFU);
+  rx[6] = temp;
+  rx[7] = 0U;
+}
+
+static void BuildDmRxFrame(uint8_t id, uint8_t err, float pos, float vel,
+                           float torque, uint8_t rx[8])
+{
+  float pmax = kDmMotorPositionMax;
+  float vmax = kDmMotorVelocityMax;
+  float tmax = kDmMotorTorqueMax;
+  uint16_t p_u = (uint16_t)((pos + pmax) * 65535.0f / (2.0f * pmax) + 0.5f);
+  uint16_t v_u = (uint16_t)((vel + vmax) * 4095.0f / (2.0f * vmax) + 0.5f);
+  uint16_t t_u = (uint16_t)((torque + tmax) * 4095.0f / (2.0f * tmax) + 0.5f);
+
+  rx[0] = (uint8_t)(((err & 0x0FU) << 4) | (id & 0x0FU));
+  rx[1] = (uint8_t)(p_u >> 8);
+  rx[2] = (uint8_t)(p_u & 0xFFU);
+  rx[3] = (uint8_t)(v_u >> 4);
+  rx[4] = (uint8_t)(((v_u & 0x0FU) << 4) | (t_u >> 8));
+  rx[5] = (uint8_t)(t_u & 0xFFU);
+  rx[6] = 35U;
+  rx[7] = 40U;
+}
+
+static void FeedRefereePacket(uint16_t cmd_id, const void *payload,
+                              uint16_t payload_len)
+{
+  uint8_t buf[128] = {0};
+  uint16_t frame_len = 0U;
+  assert(RefereePackFrame(&g_referee, cmd_id, (const uint8_t *)payload,
+                          payload_len, buf, sizeof(buf), &frame_len));
+  RefereeRxCallback(&g_referee, buf, frame_len);
+}
+
+static float DecodeMitTorque(const uint8_t data[8])
+{
+  uint16_t t_u = (uint16_t)(((uint16_t)(data[6] & 0x0FU) << 8) | data[7]);
+  return ((float)t_u * (2.0f * kDmMotorTorqueMax) / 4095.0f) - kDmMotorTorqueMax;
+}
+
+static bool IsDmSpecialCmd(const uint8_t data[8], uint8_t cmd)
+{
+  for (int i = 0; i < 7; ++i)
+  {
+    if (data[i] != 0xFFU)
+    {
+      return false;
+    }
+  }
+  return data[7] == cmd;
+}
+
+static int16_t DecodeDjiSlot(const uint8_t data[8], uint8_t slot)
+{
+  return (int16_t)(((uint16_t)data[2U * slot] << 8) | data[2U * slot + 1U]);
+}
+
+static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
+                                   AppGimbalConfig *gimbal,
+                                   AppShootConfig *shoot,
+                                   AppRobotMotorMap *map,
+                                   AppRobotTuningConfig *tuning)
+{
+  *chassis = (AppChassisConfig){
+      .type = kMecanumWheel,
+      .params = {0.22f, 0.22f},
+      .wheel_radius = 0.0762f,
+      .max_speed = 3.0f,
+      .max_omega = 6.0f,
+  };
+  *gimbal = (AppGimbalConfig){
+      .yaw_min = 0.0f,
+      .yaw_max = 0.0f,
+      .pitch_min = -0.35f,
+      .pitch_max = 0.50f,
+  };
+  *shoot = (AppShootConfig){
+      .friction_omega = 650.0f,
+      .feed_angle = (2.0f * (float)M_PI) / 8.0f,
+      .max_frequency = 12.0f,
+  };
+
+  const float m3508_ratio = 3591.0f / 187.0f;
+  *map = (AppRobotMotorMap){
+      .chassis =
+          {
+              [kAppWheelLf] = {NULL, 0x200U, 0x201U, m3508_ratio, 0.0f, 1.0f},
+              [kAppWheelLb] = {NULL, 0x200U, 0x202U, m3508_ratio, 0.0f, 1.0f},
+              [kAppWheelRb] = {NULL, 0x200U, 0x203U, m3508_ratio, 0.0f, -1.0f},
+              [kAppWheelRf] = {NULL, 0x200U, 0x204U, m3508_ratio, 0.0f, -1.0f},
+          },
+      .gimbal_yaw = {NULL, 0x01U, 0x11U, 1.0f, 0.0f, 1.0f},
+      .gimbal_pitch = {NULL, 0x02U, 0x12U, 1.0f, 0.0f, 1.0f},
+      .shoot_friction =
+          {
+              [kAppFrictionLeft] = {NULL, 0x200U, 0x201U, 1.0f, 0.0f, 1.0f},
+              [kAppFrictionRight] = {NULL, 0x200U, 0x202U, 1.0f, 0.0f, -1.0f},
+          },
+      .shoot_dial = {NULL, 0x03U, 0x13U, 1.0f, 0.0f, 1.0f},
+  };
+
+  memset(tuning, 0, sizeof(*tuning));
+  tuning->chassis.wheel_ladrc = (DjiMotorLadrcConfig){80.0f, 20.0f, 100.0f, 1U};
+  tuning->chassis.follow_pid = (PidConfig){
+      .kp = 4.5f,
+      .ki = 0.0f,
+      .kd = 0.1f,
+      .sampling_time = 0.001f,
+      .inv_dt = 1000.0f,
+      .is_derivativeonfeedback_enabled = true,
+      .is_antiwindup_enabled = true,
+      .output_max = 6.0f,
+      .integral_max = 0.5f,
+      .is_deadband_enabled = true,
+      .deadband_threshold = 0.03f,
+  };
+  tuning->chassis.vx_rise_rate = 100.0f;
+  tuning->chassis.vx_fall_rate = 100.0f;
+  tuning->chassis.vy_rise_rate = 100.0f;
+  tuning->chassis.vy_fall_rate = 100.0f;
+  tuning->chassis.omega_rise_rate = 200.0f;
+  tuning->chassis.omega_fall_rate = 200.0f;
+  tuning->chassis.spin_omega = 5.5f;
+  tuning->chassis.max_wheel_rotor_omega = 800.0f;
+  tuning->chassis.motor_power_model =
+      (PowerMotorModel){0.20f, 0.015622f, 1.5e-5f, 1.2f};
+  PowerBudgetConfigInit(&tuning->chassis.power_budget);
+  tuning->chassis.fallback_power_limit = 60.0f;
+  tuning->chassis.fallback_buffer_energy = 60.0f;
+
+  tuning->gimbal.yaw_pos_pid = (PidConfig){
+      .kp = 12.0f,
+      .sampling_time = 0.001f,
+      .inv_dt = 1000.0f,
+      .is_derivativeonfeedback_enabled = true,
+      .is_antiwindup_enabled = true,
+      .output_max = 15.0f,
+  };
+  tuning->gimbal.yaw_vel_pid = (PidConfig){
+      .kp = 0.6f,
+      .ki = 2.0f,
+      .sampling_time = 0.001f,
+      .inv_dt = 1000.0f,
+      .is_derivativeonfeedback_enabled = true,
+      .is_antiwindup_enabled = true,
+      .output_max = 6.0f,
+      .integral_max = 1.0f,
+  };
+  tuning->gimbal.yaw_ff = (GimbalFeedforwardConfig){
+      .enabled = true,
+      .enable_velocity_ff = true,
+      .kv_vel = 0.9f,
+      .omega_ff_limit = 15.0f,
+      .lpf_cutoff_hz = 0.0f,
+  };
+  tuning->gimbal.yaw_torque_max = 6.0f;
+  tuning->gimbal.use_imu_yaw_comp = true;
+
+  tuning->gimbal.pitch_pos_pid = (PidConfig){
+      .kp = 14.0f,
+      .sampling_time = 0.001f,
+      .inv_dt = 1000.0f,
+      .is_derivativeonfeedback_enabled = true,
+      .is_antiwindup_enabled = true,
+      .output_max = 12.0f,
+  };
+  tuning->gimbal.pitch_vel_pid = (PidConfig){
+      .kp = 0.55f,
+      .ki = 2.5f,
+      .sampling_time = 0.001f,
+      .inv_dt = 1000.0f,
+      .is_derivativeonfeedback_enabled = true,
+      .is_antiwindup_enabled = true,
+      .output_max = 6.0f,
+      .integral_max = 1.2f,
+  };
+  tuning->gimbal.pitch_ff = (GimbalFeedforwardConfig){
+      .enabled = true,
+      .enable_velocity_ff = true,
+      .enable_gravity_ff = true,
+      .kv_vel = 0.85f,
+      .kg_gravity = 0.8f,
+      .gravity_zero_angle = 0.0f,
+      .omega_ff_limit = 12.0f,
+      .output_ff_limit = 4.0f,
+  };
+  tuning->gimbal.pitch_torque_max = 6.0f;
+  tuning->gimbal.dm_probe_period_ms = 50U;
+  tuning->gimbal.dm_enable_retry_ms = 50U;
+  tuning->gimbal.dm_clear_err_retry_ms = 100U;
+  tuning->gimbal.dm_safe_disable_period_ms = 20U;
+
+  tuning->shoot.friction_ladrc =
+      (DjiMotorLadrcConfig){60.0f, 15.0f, 150.0f, 1U};
+  tuning->shoot.friction_ramp_rise_rate = 5000.0f;
+  tuning->shoot.friction_ramp_fall_rate = 5000.0f;
+  tuning->shoot.friction_ready_tolerance = 30.0f;
+  tuning->shoot.friction_min_fire_omega = 100.0f;
+  tuning->shoot.dial_pos_pid = (PidConfig){
+      .kp = 10.0f,
+      .sampling_time = 0.001f,
+      .inv_dt = 1000.0f,
+      .is_derivativeonfeedback_enabled = true,
+      .is_antiwindup_enabled = true,
+      .output_max = 15.0f,
+  };
+  tuning->shoot.dial_vel_pid = (PidConfig){
+      .kp = 0.5f,
+      .ki = 2.0f,
+      .sampling_time = 0.001f,
+      .inv_dt = 1000.0f,
+      .is_derivativeonfeedback_enabled = true,
+      .is_antiwindup_enabled = true,
+      .output_max = 6.0f,
+      .integral_max = 1.0f,
+  };
+  tuning->shoot.dial_torque_max = 6.0f;
+  tuning->shoot.jam_angle_err_rad = 0.15f;
+  tuning->shoot.jam_omega_thresh = 0.3f;
+  tuning->shoot.jam_torque_thresh = 3.5f;
+  tuning->shoot.jam_detect_ms = 150U;
+  tuning->shoot.unjam_reverse_angle = 0.4f;
+  tuning->shoot.unjam_duration_ms = 200U;
+  tuning->shoot.is_42mm_shooter = false;
+  tuning->shoot.heat_margin = 25U;
+  tuning->shoot.allow_fire_without_referee = true;
+
+  tuning->input = (AppInputConfig){
+      .stick_deadband = 15,
+      .stick_full_scale = 660.0f,
+      .rc_yaw_rate_max = 3.5f,
+      .rc_pitch_rate_max = 2.0f,
+      .mouse_yaw_sens = 0.001f,
+      .mouse_pitch_sens = 0.001f,
+      .mouse_pitch_dir = -1.0f,
+      .mouse_precision_scale = 0.4f,
+      .kb_normal_speed_scale = 0.7f,
+      .kb_boost_speed_scale = 1.0f,
+      .kb_slow_speed_scale = 0.35f,
+      .burst_hold_ms = 250U,
+      .wheel_spin_threshold = 300,
+  };
+}
+
+static RobotSystem g_test_robot;
+
+static void SetupRobot(void)
+{
+  HostResetEnv();
+  PeripheralManagerReset();
+  AppTaskResetBindings();
+  memset(&s_can_log, 0, sizeof(s_can_log));
+
+  AppChassisConfig ccfg;
+  AppGimbalConfig gcfg;
+  AppShootConfig scfg;
+  AppRobotMotorMap mmap;
+  AppRobotTuningConfig tuning;
+  MakeDefaultTestConfigs(&ccfg, &gcfg, &scfg, &mmap, &tuning);
+
+  RobotBusTxOps bus = {
+      .send_can = TestCanSend,
+      .chassis_can = &s_bus_chassis,
+      .gimbal_can = &s_bus_gimbal,
+      .shoot_can = &s_bus_shoot,
+  };
+
+  Dt7Init();
+  RefereeInit(&g_referee, NULL, NULL);
+  PeripheralManagerInit();
+  assert(RobotCtrlInit(&g_test_robot, &ccfg, &gcfg, &scfg, &mmap, &tuning, &bus));
+  assert(PeripheralManagerRegister(&g_dt7_object.guard, true));
+  assert(PeripheralManagerRegister(&g_referee.guard, false));
+}
+
+static void FeedAllMotorsNormal(float chassis_rpm, float yaw_pos, float pitch_pos,
+                                float fric_rpm, float dial_pos, float dial_vel)
+{
+  uint8_t rx[8];
+  BuildDjiRxFrame(0U, (int16_t)chassis_rpm, 0, 30U, rx);
+  RobotCtrlOnChassisCanRx(&g_test_robot, 0x201U, rx);
+  RobotCtrlOnChassisCanRx(&g_test_robot, 0x202U, rx);
+  BuildDjiRxFrame(0U, (int16_t)(-chassis_rpm), 0, 30U, rx);
+  RobotCtrlOnChassisCanRx(&g_test_robot, 0x203U, rx);
+  RobotCtrlOnChassisCanRx(&g_test_robot, 0x204U, rx);
+
+  BuildDmRxFrame(0x01U, 1U, yaw_pos, 0.0f, 0.0f, rx);
+  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x11U, rx);
+  BuildDmRxFrame(0x02U, 1U, pitch_pos, 0.0f, 0.0f, rx);
+  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, rx);
+
+  BuildDjiRxFrame(0U, (int16_t)fric_rpm, 0, 30U, rx);
+  RobotCtrlOnShootCanRx(&g_test_robot, 0x201U, rx);
+  BuildDjiRxFrame(0U, (int16_t)(-fric_rpm), 0, 30U, rx);
+  RobotCtrlOnShootCanRx(&g_test_robot, 0x202U, rx);
+
+  BuildDmRxFrame(0x03U, 1U, dial_pos, dial_vel, 0.0f, rx);
+  RobotCtrlOnShootCanRx(&g_test_robot, 0x13U, rx);
+}
+
+static void TestSafeStartupAndRcOffline(void)
+{
+  SetupRobot();
+
+  /* Before first RC frame (Probing at t=10ms): mode must be safe and outputs zero/0xFD */
+  HostSetTick(10U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.master_mode == kRobotModeSafe);
+
+  /* After >100ms timeout without RC frame, critical DT7 goes Offline -> EmergencyStop active */
+  HostSetTick(105U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  assert(PeripheralManagerIsEmergencyStopped());
+
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+
+  /* All DJI CAN frames must be zero, DM4310s must receive 0xFD disable */
+  for (uint8_t s = 0U; s < 4U; ++s)
+  {
+    assert(DecodeDjiSlot(s_can_log.chassis_group.data, s) == 0);
+  }
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 0U) == 0);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 1U) == 0);
+  assert(IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandDisable));
+  assert(IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandDisable));
+  assert(IsDmSpecialCmd(s_can_log.dm_dial.data, kDmMotorCommandDisable));
+}
+
+static void TestDm4310LifecycleAndPitchGravityFf(void)
+{
+  SetupRobot();
+
+  /* Step 1: Uninit DM4310 receives 0xFD probe */
+  HostSetTick(100U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  assert(!PeripheralManagerIsEmergencyStopped());
+
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandDisable));
+  assert(IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandDisable));
+
+  /* Step 2: DM4310 replies (error=0 disabled -> Ready), next cycle sends 0xFC Enable */
+  HostAdvanceTick(60U);
+  uint8_t dm_rx[8];
+  BuildDmRxFrame(0x01U, 0U, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x11U, dm_rx);
+  BuildDmRxFrame(0x02U, 0U, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, dm_rx);
+
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandEnable));
+  assert(IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandEnable));
+
+  /* Step 3: Motor confirms enabled (error=1) -> MIT pure torque (kp=0, kd=0, Pitch FF = 0.8 Nm) */
+  HostAdvanceTick(5U);
+  BuildDmRxFrame(0x01U, 1U, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x11U, dm_rx);
+  BuildDmRxFrame(0x02U, 1U, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, dm_rx);
+
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  float pitch_torque = DecodeMitTorque(s_can_log.dm_pitch.data);
+  assert(NearF(pitch_torque, 0.8f, 0.02f));
+  /* Verify kp == 0 and kd == 0 in packed MIT bytes */
+  uint16_t kp_u = (uint16_t)(((uint16_t)(s_can_log.dm_pitch.data[3] & 0x0FU) << 8) |
+                             s_can_log.dm_pitch.data[4]);
+  uint16_t kd_u = (uint16_t)(((uint16_t)s_can_log.dm_pitch.data[5] << 4) |
+                             (s_can_log.dm_pitch.data[6] >> 4));
+  assert(kp_u == 0U && kd_u == 0U);
+
+  /* Step 4: Motor fault (0x0A) -> torque zeroed and 0xFB clear error emitted */
+  HostAdvanceTick(10U);
+  BuildDmRxFrame(0x02U, 0x0AU, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, dm_rx);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(g_test_robot.pitch_motor.guard.state == kPeripheralStateFault);
+  assert(NearF(g_test_robot.pitch_torque_cmd, 0.0f, 1e-6f));
+  assert(IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandClearError));
+}
+
+static void TestChassisKinematicsLadrcAndPowerLimit(void)
+{
+  SetupRobot();
+
+  /* Gimbal yaw_rel = +pi/2: forward in gimbal frame (+vx_gimbal) must map to +vy in chassis frame */
+  HostSetTick(100U);
+  FeedAllMotorsNormal(0.0f, (float)M_PI / 2.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 660, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+
+  RefereeGameRobotState rstate = {.chassis_power_limit = 50U};
+  RefereePowerHeatData pheat = {.buffer_energy = 10U};
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+
+  /* Set KB Separate mode to isolate pure vx_gimbal -> vy_chassis rotation */
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, kKeyPressedOffsetE);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  for (int step = 0; step < 25; ++step)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, (float)M_PI / 2.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, kKeyPressedOffsetW);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+
+  assert(g_test_robot.kinetics.velocity.vy > 1.5f);
+  assert(NearF(g_test_robot.kinetics.velocity.vx, 0.0f, 0.05f));
+
+  /* Verify mecanum +vy wheel sign: LF(-), LB(+), RB(-), RF(+) */
+  assert(g_test_robot.kinetics.state.wheel_speed[kAppWheelLf] < -1.0f);
+  assert(g_test_robot.kinetics.state.wheel_speed[kAppWheelLb] > 1.0f);
+  assert(g_test_robot.kinetics.state.wheel_speed[kAppWheelRb] < -1.0f);
+  assert(g_test_robot.kinetics.state.wheel_speed[kAppWheelRf] > 1.0f);
+
+  /* Verify power allocation never exceeds budget */
+  PowerMotorModel models[4];
+  float omegas[4];
+  for (int i = 0; i < 4; ++i)
+  {
+    models[i] = g_test_robot.tuning.chassis.motor_power_model;
+    omegas[i] = g_test_robot.chassis_motors[i].state.omega;
+  }
+  float p_est = PowerEstimateTotal(models, g_test_robot.last_allocated_currents,
+                                   omegas, 4U);
+  assert(p_est <= g_test_robot.last_power_budget_w + 1e-2f);
+
+  /* Switch back to RC and enable Small Gyro via wheel > threshold */
+  for (int step = 0; step < 40; ++step)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, (float)M_PI / 2.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 500, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(NearF(g_test_robot.kinetics.velocity.omega, 5.5f, 0.05f));
+}
+
+static void TestImuYawCompensationAndFallback(void)
+{
+  SetupRobot();
+
+  /* Configure mock BMI088 ready on chassis */
+  Bmi088Object imu = {0};
+  PeripheralGuardInit(&imu.guard, "bmi088", kPeripheralTypeImu, 20U, &imu,
+                      NULL);
+  HostSetTick(100U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  PeripheralGuardEnable(&imu.guard);
+  imu.is_inited = true;
+  imu.is_imu_enabled = true;
+  imu.is_data_ready = true;
+  imu.euler.yaw = 0.0f;
+
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(g_test_robot.yaw_using_imu);
+
+  /* Chassis rotates +0.4 rad while encoder stays at 0 -> IMU world feedback = +0.4 > target(0) -> negative torque */
+  HostAdvanceTick(2U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  imu.euler.yaw = 0.4f;
+  imu.corrected_gyro[2] = 0.5f;
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(g_test_robot.yaw_torque_cmd < -0.5f);
+
+  /* IMU goes offline -> bumpless fallback to encoder-only mode (yaw_target re-anchored -> zero jump) */
+  HostAdvanceTick(50U);
+  PeripheralGuardUpdate(&imu.guard, HAL_GetTick());
+  assert(imu.guard.state == kPeripheralStateOffline);
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.yaw_using_imu);
+  assert(NearF(g_test_robot.yaw_target, g_test_robot.yaw_rel_angle, 1e-4f));
+  assert(NearF(g_test_robot.yaw_torque_cmd, 0.0f, 0.01f));
+}
+
+static void TestShootFrictionHeatAndAntiJam(void)
+{
+  SetupRobot();
+
+  float fric_rpm = RadSToRpm(650.0f);
+  HostSetTick(100U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+
+  RefereeGameRobotState rstate = {
+      .shooter_barrel_heat_limit = 100U,
+      .chassis_power_limit = 80U,
+  };
+  RefereePowerHeatData pheat = {
+      .buffer_energy = 60U,
+      .shooter_17mm_barrel_heat = 20U,
+  };
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.friction_ready);
+  assert(g_test_robot.dial_target_inited);
+
+  /* SW1 Mid -> Up single shot advances dial target by feed_angle */
+  float prev_target = g_test_robot.dial_target_angle;
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.dial_target_angle - prev_target,
+               g_test_robot.shoot_cfg.feed_angle, 1e-4f));
+
+  /* Hold SW1 Up >= burst_hold_ms -> burst shot advances when previous step settles */
+  HostAdvanceTick(300U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, g_test_robot.dial_target_angle,
+                      0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  float before_burst = g_test_robot.dial_target_angle;
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.dial_target_angle - before_burst,
+               g_test_robot.shoot_cfg.feed_angle, 1e-4f));
+
+  /* Jam detection: dial stays stuck behind target for >= 150ms -> auto-reverse */
+  float stuck_pos = g_test_robot.dial_target_angle - 1.0f;
+  for (int i = 0; i < 20; ++i)
+  {
+    HostAdvanceTick(10U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, stuck_pos, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+    if (g_test_robot.dial_state == kRobotDialUnjamming)
+    {
+      break;
+    }
+  }
+  assert(g_test_robot.dial_state == kRobotDialUnjamming);
+  assert(NearF(g_test_robot.dial_target_angle,
+               g_test_robot.dial_motor.state.angle - 0.4f, 1e-4f));
+
+  /* Unjamming completes after 200ms */
+  HostAdvanceTick(210U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, stuck_pos - 0.35f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.dial_state == kRobotDialIdle);
+
+  /* Heat gating: heat 80 + margin 25 >= limit 100 blocks firing */
+  pheat.shooter_17mm_barrel_heat = 80U;
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+  HostAdvanceTick(5U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+
+  float blocked_ref = g_test_robot.dial_target_angle;
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.dial_target_angle, blocked_ref, 1e-6f));
+
+  /* Dual friction interlock: if right friction motor goes offline, both must stop */
+  HostAdvanceTick(60U);
+  uint8_t rx_left[8];
+  BuildDjiRxFrame(0U, (int16_t)fric_rpm, 0, 30U, rx_left);
+  RobotCtrlOnShootCanRx(&g_test_robot, 0x201U, rx_left);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.friction_ready);
+  assert(!g_test_robot.friction_motors[kAppFrictionLeft].state.is_enabled);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 0U) == 0);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 1U) == 0);
+}
+
+static void TestKeyMouseInputs(void)
+{
+  SetupRobot();
+  HostSetTick(100U);
+  float fric_rpm = RadSToRpm(650.0f);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+
+  /* Enter KeyMouse mode with F pressed (toggle friction ON) + Q pressed (spin) */
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 100, 50, 0, 0,
+          kKeyPressedOffsetF | kKeyPressedOffsetQ | kKeyPressedOffsetW |
+              kKeyPressedOffsetShift);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.master_mode == kRobotModeKeyMouse);
+  assert(g_test_robot.input.chassis_mode == kRobotChassisSpin);
+  assert(g_test_robot.input.friction_enabled);
+  assert(NearF(g_test_robot.input.vx_gimbal, 3.0f, 1e-4f));
+  assert(g_test_robot.input.yaw_delta < 0.0f);
+  assert(g_test_robot.input.pitch_delta < 0.0f);
+
+  /* Click mouse L to fire, R key to manual unjam */
+  HostAdvanceTick(5U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.dial_target_inited);
+
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 1, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.fire_single_pulse);
+  float before_fire = g_test_robot.dial_target_angle;
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.dial_target_angle - before_fire,
+               g_test_robot.shoot_cfg.feed_angle, 1e-4f));
+
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, kKeyPressedOffsetR);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.manual_unjam_pulse);
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.dial_state == kRobotDialUnjamming);
+}
+
+int main(void)
+{
+  TestSafeStartupAndRcOffline();
+  TestDm4310LifecycleAndPitchGravityFf();
+  TestChassisKinematicsLadrcAndPowerLimit();
+  TestImuYawCompensationAndFallback();
+  TestShootFrictionHeatAndAntiJam();
+  TestKeyMouseInputs();
+  return 0;
+}

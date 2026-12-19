@@ -1,17 +1,25 @@
 /**
  * @file app_config.c
- * @brief 机器人配置及初始化实现
+ * @brief 2027 重装工程机器人硬件映射、机构尺寸与控制调参配置
  * @attention
- * 本文件与 app_robot.c、app_protocol.h/.c 平级，按机器人需求配置设备和算法。
+ * 本文件与 app_robot.c、app_protocol.h/.c 平级；实车标定前请在对应 TBD 处核对零位、方向与物理尺寸。
  */
 
 #include "app_config.h"
 
 #include <stddef.h>
 
+#include "alg_conversion.h"
 #include "app_protocol.h"
 #include "app_referee.h"
 #include "board_config.h"
+#include "bsp_uart.h"
+#include "dev_dji_dt7.h"
+
+// M3508 原装行星减速箱减速比 3591:187 ≈ 19.2032
+#define APP_M3508_GEAR_RATIO (3591.0f / 187.0f)
+
+void RobotAppHardwareInit(void);
 
 const AppRobotConfig g_app_robot_config = {
     .board_role = kAppBoardSingle,
@@ -28,45 +36,354 @@ const AppTaskConfig g_app_task_config = {
 };
 
 const AppCommunicationConfig g_app_communication_config = {
-    .remote_huart = NULL,
+    .remote_huart = &huart5,      // DT7 DBUS (100 kbps 8E2)
     .host_huart = NULL,
-    .vision_huart = &huart10,
-    .referee_rx_huart = NULL,
-    .referee_tx_huart = NULL,
+    .vision_huart = &huart10,     // 预留自瞄串口
+    .referee_rx_huart = &huart1,  // 裁判系统接收 (115200 bps)
+    .referee_tx_huart = &huart1,  // 裁判系统发送 (115200 bps)
     .board_link_hfdcan = NULL,
 };
 
+// 底盘机械参数（TBD：上车前按实车 CAD/卷尺更新半轮距与轮径）
 const AppChassisConfig g_app_chassis_config = {
-    .type = kSteerWheel,
-    .params = {0.0f, 0.0f},
-    .wheel_radius = 0.0f,
-    .max_speed = 0.0f,
-    .max_omega = 0.0f,
+    .type = kMecanumWheel,
+    .params = {0.22f, 0.22f}, // lx, ly (m), TBD
+    .wheel_radius = 0.0762f,  // 6 寸麦轮半径 (m), TBD
+    .max_speed = 3.0f,        // 最大平移线速度 (m/s)
+    .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
 };
 
+// 云台相对零位限位（TBD：实测机械限位后更新 Pitch 上下限）
 const AppGimbalConfig g_app_gimbal_config = {
-    .yaw_min = 0.0f,
+    .yaw_min = 0.0f,    // yaw_max <= yaw_min 表示 360 度连续旋转
     .yaw_max = 0.0f,
-    .pitch_min = 0.0f,
-    .pitch_max = 0.0f,
+    .pitch_min = -0.35f,// Pitch 下限 (rad), TBD
+    .pitch_max = 0.50f, // Pitch 上限 (rad), TBD
 };
 
+// 发射机构标称参数（2×无减速箱 M3508 摩擦轮 + DM4310 拨弹盘）
 const AppShootConfig g_app_shoot_config = {
-    .friction_omega = 0.0f,
-    .feed_angle = 0.0f,
-    .max_frequency = 0.0f,
+    .friction_omega = 650.0f,                // 无减速箱 M3508 目标角速度 (rad/s, ~6200 RPM), TBD
+    .feed_angle = (2.0f * (float)M_PI) / 8.0f, // 默认 8 槽拨弹盘单发角度 (rad), TBD
+    .max_frequency = 12.0f,                  // 最大连发频率 (Hz)
+};
+
+// 整车 9 台电机 FDCAN 映射与安装方向（TBD：实车上电确认方向与零位偏置）
+const AppRobotMotorMap g_app_motor_map = {
+    .chassis =
+        {
+            [kAppWheelLf] =
+                {
+                    .hfdcan = &hfdcan1,
+                    .tx_id = 0x200U,
+                    .rx_id = 0x201U,
+                    .reduction_ratio = APP_M3508_GEAR_RATIO,
+                    .zero_angle = 0.0f,
+                    .direction = 1.0f,
+                },
+            [kAppWheelLb] =
+                {
+                    .hfdcan = &hfdcan1,
+                    .tx_id = 0x200U,
+                    .rx_id = 0x202U,
+                    .reduction_ratio = APP_M3508_GEAR_RATIO,
+                    .zero_angle = 0.0f,
+                    .direction = 1.0f,
+                },
+            [kAppWheelRb] =
+                {
+                    .hfdcan = &hfdcan1,
+                    .tx_id = 0x200U,
+                    .rx_id = 0x203U,
+                    .reduction_ratio = APP_M3508_GEAR_RATIO,
+                    .zero_angle = 0.0f,
+                    .direction = -1.0f,
+                },
+            [kAppWheelRf] =
+                {
+                    .hfdcan = &hfdcan1,
+                    .tx_id = 0x200U,
+                    .rx_id = 0x204U,
+                    .reduction_ratio = APP_M3508_GEAR_RATIO,
+                    .zero_angle = 0.0f,
+                    .direction = -1.0f,
+                },
+        },
+    .gimbal_yaw =
+        {
+            .hfdcan = &hfdcan2,
+            .tx_id = 0x01U,
+            .rx_id = 0x11U,
+            .reduction_ratio = 1.0f,
+            .zero_angle = 0.0f, // TBD：云台正前方对应 DM4310 角度
+            .direction = 1.0f,
+        },
+    .gimbal_pitch =
+        {
+            .hfdcan = &hfdcan2,
+            .tx_id = 0x02U,
+            .rx_id = 0x12U,
+            .reduction_ratio = 1.0f,
+            .zero_angle = 0.0f, // TBD：枪口水平对应 DM4310 角度
+            .direction = 1.0f,
+        },
+    .shoot_friction =
+        {
+            [kAppFrictionLeft] =
+                {
+                    .hfdcan = &hfdcan3,
+                    .tx_id = 0x200U,
+                    .rx_id = 0x201U,
+                    .reduction_ratio = 1.0f, // 无减速箱 M3508，1:1 直驱
+                    .zero_angle = 0.0f,
+                    .direction = 1.0f,
+                },
+            [kAppFrictionRight] =
+                {
+                    .hfdcan = &hfdcan3,
+                    .tx_id = 0x200U,
+                    .rx_id = 0x202U,
+                    .reduction_ratio = 1.0f, // 无减速箱 M3508，1:1 直驱
+                    .zero_angle = 0.0f,
+                    .direction = -1.0f,
+                },
+        },
+    .shoot_dial =
+        {
+            .hfdcan = &hfdcan3,
+            .tx_id = 0x03U, // MIT 发送 ID = 0x003，避免与 0x200 组帧冲突
+            .rx_id = 0x13U,
+            .reduction_ratio = 1.0f,
+            .zero_angle = 0.0f,
+            .direction = 1.0f,
+        },
+};
+
+// 整车控制律与调参默认配置（TBD：按实车阶跃响应与辨识微调）
+const AppRobotTuningConfig g_app_tuning_config = {
+    .chassis =
+        {
+            .wheel_ladrc =
+                {
+                    .omega_0 = 80.0f,
+                    .omega_c = 20.0f,
+                    .b0 = 100.0f,
+                    .period_ms = 1U,
+                },
+            .follow_pid =
+                {
+                    .kp = 4.5f,
+                    .ki = 0.0f,
+                    .kd = 0.1f,
+                    .sampling_time = 0.001f,
+                    .inv_dt = 1000.0f,
+                    .is_derivativeonfeedback_enabled = true,
+                    .is_antiwindup_enabled = true,
+                    .output_max = 6.0f,
+                    .integral_max = 0.5f,
+                    .is_deadband_enabled = true,
+                    .deadband_threshold = 0.03f,
+                },
+            .vx_rise_rate = 8.0f,
+            .vx_fall_rate = 12.0f,
+            .vy_rise_rate = 8.0f,
+            .vy_fall_rate = 12.0f,
+            .omega_rise_rate = 15.0f,
+            .omega_fall_rate = 20.0f,
+            .spin_omega = 5.5f,
+            .max_wheel_rotor_omega = 800.0f,
+            .motor_power_model =
+                {
+                    .copper_loss = 0.20f,
+                    .torque_constant = 0.015622f,
+                    .iron_loss = 1.5e-5f,
+                    .idle_loss = 1.2f,
+                },
+            .power_budget =
+                {
+                    .mode = kPowerModeRefereeOnly,
+                    .referee_buffer_target = 40.0f,
+                    .referee_buffer_danger = 15.0f,
+                    .referee_buffer_kp = 2.0f,
+                    .min_power_ratio = 0.70f,
+                    .supercap_energy_target = 50.0f,
+                    .supercap_energy_min = 15.0f,
+                    .supercap_kp = 2.0f,
+                    .boost_margin_watts = 60.0f,
+                    .supercap_timeout_ms = 200U,
+                },
+            .fallback_power_limit = 60.0f,
+            .fallback_buffer_energy = 60.0f,
+        },
+    .gimbal =
+        {
+            .yaw_pos_pid =
+                {
+                    .kp = 12.0f,
+                    .ki = 0.0f,
+                    .kd = 0.0f,
+                    .sampling_time = 0.001f,
+                    .inv_dt = 1000.0f,
+                    .is_derivativeonfeedback_enabled = true,
+                    .is_antiwindup_enabled = true,
+                    .output_max = 15.0f,
+                    .integral_max = 1.0f,
+                },
+            .yaw_vel_pid =
+                {
+                    .kp = 0.6f,
+                    .ki = 2.0f,
+                    .kd = 0.0f,
+                    .sampling_time = 0.001f,
+                    .inv_dt = 1000.0f,
+                    .is_derivativeonfeedback_enabled = true,
+                    .is_antiwindup_enabled = true,
+                    .output_max = 6.0f,
+                    .integral_max = 1.0f,
+                },
+            .yaw_ff =
+                {
+                    .enabled = true,
+                    .enable_velocity_ff = true,
+                    .enable_dynamic_ff = false,
+                    .enable_gravity_ff = false,
+                    .kv_vel = 0.9f,
+                    .coulomb_smooth_omega = 0.1f,
+                    .omega_ff_limit = 15.0f,
+                    .output_ff_limit = 3.0f,
+                    .lpf_cutoff_hz = 50.0f,
+                },
+            .yaw_torque_max = 6.0f,
+            .use_imu_yaw_comp = true,
+            .pitch_pos_pid =
+                {
+                    .kp = 14.0f,
+                    .ki = 0.0f,
+                    .kd = 0.0f,
+                    .sampling_time = 0.001f,
+                    .inv_dt = 1000.0f,
+                    .is_derivativeonfeedback_enabled = true,
+                    .is_antiwindup_enabled = true,
+                    .output_max = 12.0f,
+                    .integral_max = 1.0f,
+                },
+            .pitch_vel_pid =
+                {
+                    .kp = 0.55f,
+                    .ki = 2.5f,
+                    .kd = 0.0f,
+                    .sampling_time = 0.001f,
+                    .inv_dt = 1000.0f,
+                    .is_derivativeonfeedback_enabled = true,
+                    .is_antiwindup_enabled = true,
+                    .output_max = 6.0f,
+                    .integral_max = 1.2f,
+                },
+            .pitch_ff =
+                {
+                    .enabled = true,
+                    .enable_velocity_ff = true,
+                    .enable_dynamic_ff = false,
+                    .enable_gravity_ff = true,
+                    .kv_vel = 0.85f,
+                    .coulomb_smooth_omega = 0.1f,
+                    .kg_gravity = 0.8f,        // TBD：枪管水平配重实测力矩 (Nm)
+                    .gravity_zero_angle = 0.0f,// TBD：重心相对机构零位偏角 (rad)
+                    .omega_ff_limit = 12.0f,
+                    .output_ff_limit = 4.0f,
+                    .lpf_cutoff_hz = 50.0f,
+                },
+            .pitch_torque_max = 6.0f,
+            .dm_probe_period_ms = 50U,
+            .dm_enable_retry_ms = 50U,
+            .dm_clear_err_retry_ms = 100U,
+            .dm_safe_disable_period_ms = 20U,
+        },
+    .shoot =
+        {
+            .friction_ladrc =
+                {
+                    .omega_0 = 60.0f,
+                    .omega_c = 15.0f,
+                    .b0 = 150.0f,
+                    .period_ms = 1U,
+                },
+            .friction_ramp_rise_rate = 600.0f,
+            .friction_ramp_fall_rate = 800.0f,
+            .friction_ready_tolerance = 30.0f,
+            .friction_min_fire_omega = 100.0f,
+            .dial_pos_pid =
+                {
+                    .kp = 10.0f,
+                    .ki = 0.0f,
+                    .kd = 0.0f,
+                    .sampling_time = 0.001f,
+                    .inv_dt = 1000.0f,
+                    .is_derivativeonfeedback_enabled = true,
+                    .is_antiwindup_enabled = true,
+                    .output_max = 15.0f,
+                    .integral_max = 0.5f,
+                },
+            .dial_vel_pid =
+                {
+                    .kp = 0.5f,
+                    .ki = 2.0f,
+                    .kd = 0.0f,
+                    .sampling_time = 0.001f,
+                    .inv_dt = 1000.0f,
+                    .is_derivativeonfeedback_enabled = true,
+                    .is_antiwindup_enabled = true,
+                    .output_max = 6.0f,
+                    .integral_max = 1.0f,
+                },
+            .dial_torque_max = 6.0f,
+            .jam_angle_err_rad = 0.15f,
+            .jam_omega_thresh = 0.3f,
+            .jam_torque_thresh = 3.5f,
+            .jam_detect_ms = 150U,
+            .unjam_reverse_angle = 0.4f,
+            .unjam_duration_ms = 200U,
+            .is_42mm_shooter = false,
+            .heat_margin = 25U,
+            .allow_fire_without_referee = true,
+        },
+    .input =
+        {
+            .stick_deadband = 15,
+            .stick_full_scale = 660.0f,
+            .rc_yaw_rate_max = 3.5f,
+            .rc_pitch_rate_max = 2.0f,
+            .mouse_yaw_sens = 0.00018f,
+            .mouse_pitch_sens = 0.00015f,
+            .mouse_pitch_dir = -1.0f,
+            .mouse_precision_scale = 0.4f,
+            .kb_normal_speed_scale = 0.7f,
+            .kb_boost_speed_scale = 1.0f,
+            .kb_slow_speed_scale = 0.35f,
+            .burst_hold_ms = 250U,
+            .wheel_spin_threshold = 300,
+        },
 };
 
 /**
- * @brief 初始化设备及通信，在外设初始化后调用一次
+ * @brief 初始化设备及通信，在 FreeRTOS 任务创建前调用一次
  */
 void AppConfigInit(void)
 {
   VisionProtocolInit();
+
+  Dt7Init();
+  if (g_app_communication_config.remote_huart != NULL)
+  {
+    UartInit(g_app_communication_config.remote_huart, Dt7RxCallback);
+  }
+
   if (g_app_communication_config.referee_rx_huart != NULL ||
       g_app_communication_config.referee_tx_huart != NULL)
   {
     RefereeInit(&g_referee, g_app_communication_config.referee_rx_huart,
                 g_app_communication_config.referee_tx_huart);
   }
+
+  RobotAppHardwareInit();
 }
