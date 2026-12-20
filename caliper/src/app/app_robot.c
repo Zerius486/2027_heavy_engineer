@@ -30,19 +30,19 @@ static bool RobotHalCanSend(void *bus, uint32_t std_id, const uint8_t data[8])
   return FdcanTransmit((FDCAN_HandleTypeDef *)bus, (uint8_t *)data, 8U, std_id);
 }
 
-static void ChassisFdcanRxCallback(uint32_t std_id, uint8_t *rx_buffer)
+static void Fdcan1RxCallback(uint32_t std_id, uint8_t *rx_buffer)
 {
-  RobotCtrlOnChassisCanRx(&g_robot, std_id, rx_buffer);
+  RobotCtrlOnCanRx(&g_robot, &hfdcan1, std_id, rx_buffer);
 }
 
-static void GimbalFdcanRxCallback(uint32_t std_id, uint8_t *rx_buffer)
+static void Fdcan2RxCallback(uint32_t std_id, uint8_t *rx_buffer)
 {
-  RobotCtrlOnGimbalCanRx(&g_robot, std_id, rx_buffer);
+  RobotCtrlOnCanRx(&g_robot, &hfdcan2, std_id, rx_buffer);
 }
 
-static void ShootFdcanRxCallback(uint32_t std_id, uint8_t *rx_buffer)
+static void Fdcan3RxCallback(uint32_t std_id, uint8_t *rx_buffer)
 {
-  RobotCtrlOnShootCanRx(&g_robot, std_id, rx_buffer);
+  RobotCtrlOnCanRx(&g_robot, &hfdcan3, std_id, rx_buffer);
 }
 
 /**
@@ -54,9 +54,6 @@ void RobotAppHardwareInit(void)
 
   RobotBusTxOps bus = {
       .send_can = RobotHalCanSend,
-      .chassis_can = &hfdcan1,
-      .gimbal_can = &hfdcan2,
-      .shoot_can = &hfdcan3,
   };
 
   (void)RobotCtrlInit(&g_robot, &g_app_chassis_config, &g_app_gimbal_config,
@@ -67,9 +64,9 @@ void RobotAppHardwareInit(void)
   (void)PeripheralManagerRegister(&g_dt7_object.guard, true);
   (void)PeripheralManagerRegister(&g_referee.guard, false);
 
-  FdcanInit(&hfdcan1, ChassisFdcanRxCallback);
-  FdcanInit(&hfdcan2, GimbalFdcanRxCallback);
-  FdcanInit(&hfdcan3, ShootFdcanRxCallback);
+  FdcanInit(&hfdcan1, Fdcan1RxCallback);
+  FdcanInit(&hfdcan2, Fdcan2RxCallback);
+  FdcanInit(&hfdcan3, Fdcan3RxCallback);
 }
 
 /**

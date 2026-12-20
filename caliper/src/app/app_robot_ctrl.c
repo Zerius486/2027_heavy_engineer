@@ -298,56 +298,50 @@ bool RobotCtrlInit(RobotSystem *sys, const AppChassisConfig *chassis_cfg,
   return true;
 }
 
-void RobotCtrlOnChassisCanRx(RobotSystem *sys, uint32_t std_id,
-                             uint8_t rx_data[8])
+void RobotCtrlOnCanRx(RobotSystem *sys, const void *can_bus, uint32_t std_id,
+                      uint8_t rx_data[8])
 {
-  if (sys == NULL || !sys->initialized || rx_data == NULL)
+  if (sys == NULL || !sys->initialized || can_bus == NULL || rx_data == NULL)
   {
     return;
   }
+
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
-    if (std_id == sys->motor_map.chassis[i].rx_id)
+    if (can_bus == (const void *)sys->motor_map.chassis[i].hfdcan &&
+        std_id == sys->motor_map.chassis[i].rx_id)
     {
       DjiMotorUpdate(&sys->chassis_motors[i], rx_data);
       return;
     }
   }
-}
 
-void RobotCtrlOnGimbalCanRx(RobotSystem *sys, uint32_t std_id,
-                            const uint8_t rx_data[8])
-{
-  if (sys == NULL || !sys->initialized || rx_data == NULL)
-  {
-    return;
-  }
-  if (std_id == sys->yaw_motor.state.master_id)
-  {
-    DmMotorUpdate(&sys->yaw_motor, rx_data);
-  }
-  else if (std_id == sys->pitch_motor.state.master_id)
-  {
-    DmMotorUpdate(&sys->pitch_motor, rx_data);
-  }
-}
-
-void RobotCtrlOnShootCanRx(RobotSystem *sys, uint32_t std_id,
-                           uint8_t rx_data[8])
-{
-  if (sys == NULL || !sys->initialized || rx_data == NULL)
-  {
-    return;
-  }
   for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
   {
-    if (std_id == sys->motor_map.shoot_friction[i].rx_id)
+    if (can_bus == (const void *)sys->motor_map.shoot_friction[i].hfdcan &&
+        std_id == sys->motor_map.shoot_friction[i].rx_id)
     {
       DjiMotorUpdate(&sys->friction_motors[i], rx_data);
       return;
     }
   }
-  if (std_id == sys->dial_motor.state.master_id)
+
+  if (can_bus == (const void *)sys->motor_map.gimbal_yaw.hfdcan &&
+      std_id == sys->yaw_motor.state.master_id)
+  {
+    DmMotorUpdate(&sys->yaw_motor, rx_data);
+    return;
+  }
+
+  if (can_bus == (const void *)sys->motor_map.gimbal_pitch.hfdcan &&
+      std_id == sys->pitch_motor.state.master_id)
+  {
+    DmMotorUpdate(&sys->pitch_motor, rx_data);
+    return;
+  }
+
+  if (can_bus == (const void *)sys->motor_map.shoot_dial.hfdcan &&
+      std_id == sys->dial_motor.state.master_id)
   {
     DmMotorUpdate(&sys->dial_motor, rx_data);
   }
@@ -705,11 +699,11 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     sys->pitch_torque_cmd = 0.0f;
 
     (void)ServiceDmMotor(sys, &sys->yaw_motor, &sys->yaw_tx,
-                         sys->bus.gimbal_can, false, clear_fault_req, 0.0f,
-                         now_ms);
+                         (void *)sys->motor_map.gimbal_yaw.hfdcan, false,
+                         clear_fault_req, 0.0f, now_ms);
     (void)ServiceDmMotor(sys, &sys->pitch_motor, &sys->pitch_tx,
-                         sys->bus.gimbal_can, false, clear_fault_req, 0.0f,
-                         now_ms);
+                         (void *)sys->motor_map.gimbal_pitch.hfdcan, false,
+                         clear_fault_req, 0.0f, now_ms);
     return;
   }
 
@@ -796,11 +790,12 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   sys->pitch_torque_cmd = pitch_torque;
   sys->gimbal_active = true;
 
-  (void)ServiceDmMotor(sys, &sys->yaw_motor, &sys->yaw_tx, sys->bus.gimbal_can,
-                       true, clear_fault_req, yaw_torque, now_ms);
+  (void)ServiceDmMotor(sys, &sys->yaw_motor, &sys->yaw_tx,
+                       (void *)sys->motor_map.gimbal_yaw.hfdcan, true,
+                       clear_fault_req, yaw_torque, now_ms);
   (void)ServiceDmMotor(sys, &sys->pitch_motor, &sys->pitch_tx,
-                       sys->bus.gimbal_can, true, clear_fault_req, pitch_torque,
-                       now_ms);
+                       (void *)sys->motor_map.gimbal_pitch.hfdcan, true,
+                       clear_fault_req, pitch_torque, now_ms);
 }
 
 void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
@@ -847,7 +842,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     sys->chassis_active = false;
     DjiMotorPackCurrentGroup(group, kAppWheelCount,
                              sys->motor_map.chassis[0].tx_id, tx_data);
-    (void)SendCanFrame(&sys->bus, sys->bus.chassis_can,
+    (void)SendCanFrame(&sys->bus, (void *)sys->motor_map.chassis[0].hfdcan,
                        sys->motor_map.chassis[0].tx_id, tx_data);
     return;
   }
@@ -978,7 +973,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   sys->chassis_active = true;
   DjiMotorPackCurrentGroup(group, kAppWheelCount,
                            sys->motor_map.chassis[0].tx_id, tx_data);
-  (void)SendCanFrame(&sys->bus, sys->bus.chassis_can,
+  (void)SendCanFrame(&sys->bus, (void *)sys->motor_map.chassis[0].hfdcan,
                      sys->motor_map.chassis[0].tx_id, tx_data);
 }
 
@@ -1093,7 +1088,7 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
 
   DjiMotorPackCurrentGroup(fric_group, kAppFrictionCount,
                            sys->motor_map.shoot_friction[0].tx_id, fric_tx);
-  (void)SendCanFrame(&sys->bus, sys->bus.shoot_can,
+  (void)SendCanFrame(&sys->bus, (void *)sys->motor_map.shoot_friction[0].hfdcan,
                      sys->motor_map.shoot_friction[0].tx_id, fric_tx);
 
   // 2. 拨弹盘 DM4310 位置/速度串级控制、热量拦截与卡弹退弹
@@ -1113,8 +1108,8 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     sys->shoot_active = false;
 
     (void)ServiceDmMotor(sys, &sys->dial_motor, &sys->dial_tx,
-                         sys->bus.shoot_can, false, clear_fault_req, 0.0f,
-                         now_ms);
+                         (void *)sys->motor_map.shoot_dial.hfdcan, false,
+                         clear_fault_req, 0.0f, now_ms);
     return;
   }
 
@@ -1222,6 +1217,7 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   sys->dial_torque_cmd = dial_torque;
   sys->shoot_active = true;
 
-  (void)ServiceDmMotor(sys, &sys->dial_motor, &sys->dial_tx, sys->bus.shoot_can,
-                       true, clear_fault_req, dial_torque, now_ms);
+  (void)ServiceDmMotor(sys, &sys->dial_motor, &sys->dial_tx,
+                       (void *)sys->motor_map.shoot_dial.hfdcan, true,
+                       clear_fault_req, dial_torque, now_ms);
 }

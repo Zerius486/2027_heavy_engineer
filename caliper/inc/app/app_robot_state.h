@@ -42,13 +42,10 @@ typedef enum
   kRobotDialUnjamming = 1, // 卡弹反转退弹中
 } RobotDialState;
 
-// CAN 总线抽象发送接口（解耦 HAL FDCAN，便于主机白盒测试注入）
+// CAN 总线抽象发送接口（解耦 HAL FDCAN，实际总线句柄由 AppMotorConfig.hfdcan 指定）
 typedef struct
 {
   bool (*send_can)(void *bus, uint32_t std_id, const uint8_t data[8]);
-  void *chassis_can; // 底盘 CAN（FDCAN1）
-  void *gimbal_can;  // 云台 CAN（FDCAN2）
-  void *shoot_can;   // 发射 CAN（FDCAN3）
 } RobotBusTxOps;
 
 // 输入解析结果快照（由遥控器/键鼠解析发布，各控制任务只读消费）

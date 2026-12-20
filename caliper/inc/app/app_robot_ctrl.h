@@ -33,22 +33,14 @@ bool RobotCtrlInit(RobotSystem *sys, const AppChassisConfig *chassis_cfg,
                    const RobotBusTxOps *bus);
 
 /**
- * @brief 底盘 FDCAN1 接收分发（4×M3508）
+ * @brief 按来源 FDCAN 总线句柄与标准 ID 统一分发电机反馈帧
+ * @param sys 整车状态对象指针
+ * @param can_bus 来源 CAN 总线句柄（如 &hfdcan1 / &hfdcan2 / &hfdcan3）
+ * @param std_id 11 位标准帧 ID
+ * @param rx_data 8 字节接收载荷
  */
-void RobotCtrlOnChassisCanRx(RobotSystem *sys, uint32_t std_id,
-                             uint8_t rx_data[8]);
-
-/**
- * @brief 云台 FDCAN2 接收分发（Yaw + Pitch DM4310）
- */
-void RobotCtrlOnGimbalCanRx(RobotSystem *sys, uint32_t std_id,
-                            const uint8_t rx_data[8]);
-
-/**
- * @brief 发射 FDCAN3 接收分发（2×无减速箱M3508 + 拨弹盘DM4310）
- */
-void RobotCtrlOnShootCanRx(RobotSystem *sys, uint32_t std_id,
-                           uint8_t rx_data[8]);
+void RobotCtrlOnCanRx(RobotSystem *sys, const void *can_bus, uint32_t std_id,
+                      uint8_t rx_data[8]);
 
 /**
  * @brief 从板载 BMI088 更新连续底盘 Yaw 与角速度快照

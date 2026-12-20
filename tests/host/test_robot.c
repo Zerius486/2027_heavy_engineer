@@ -43,33 +43,38 @@ typedef struct
   CanMailbox dm_dial;
 } TestCanBus;
 
-static int s_bus_chassis = 1;
-static int s_bus_gimbal = 2;
-static int s_bus_shoot = 3;
+static FDCAN_HandleTypeDef s_fdcan1 = {.Instance = 1U};
+static FDCAN_HandleTypeDef s_fdcan2 = {.Instance = 2U};
+static FDCAN_HandleTypeDef s_fdcan3 = {.Instance = 3U};
 static TestCanBus s_can_log;
 
 static bool TestCanSend(void *bus, uint32_t std_id, const uint8_t data[8])
 {
   CanMailbox *dst = NULL;
-  if (bus == &s_bus_chassis && std_id == 0x200U)
+  if (bus == &s_fdcan1 && std_id == 0x200U)
   {
     dst = &s_can_log.chassis_group;
   }
-  else if (bus == &s_bus_gimbal && std_id == 0x001U)
+  else if (bus == &s_fdcan2 && std_id == 0x001U)
   {
     dst = &s_can_log.dm_yaw;
   }
-  else if (bus == &s_bus_gimbal && std_id == 0x002U)
+  else if (bus == &s_fdcan3 && std_id == 0x002U)
   {
     dst = &s_can_log.dm_pitch;
   }
-  else if (bus == &s_bus_shoot && std_id == 0x200U)
+  else if (bus == &s_fdcan3 && std_id == 0x200U)
   {
     dst = &s_can_log.friction_group;
   }
-  else if (bus == &s_bus_shoot && std_id == 0x003U)
+  else if (bus == &s_fdcan2 && std_id == 0x003U)
   {
     dst = &s_can_log.dm_dial;
+  }
+  else
+  {
+    /* Any unexpected (bus, std_id) combination violates the CAN topology */
+    assert(false);
   }
   if (dst != NULL)
   {
@@ -217,19 +222,19 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
   *map = (AppRobotMotorMap){
       .chassis =
           {
-              [kAppWheelLf] = {NULL, 0x200U, 0x201U, m3508_ratio, 0.0f, 1.0f},
-              [kAppWheelLb] = {NULL, 0x200U, 0x202U, m3508_ratio, 0.0f, 1.0f},
-              [kAppWheelRb] = {NULL, 0x200U, 0x203U, m3508_ratio, 0.0f, -1.0f},
-              [kAppWheelRf] = {NULL, 0x200U, 0x204U, m3508_ratio, 0.0f, -1.0f},
+              [kAppWheelLf] = {&s_fdcan1, 0x200U, 0x201U, m3508_ratio, 0.0f, 1.0f},
+              [kAppWheelLb] = {&s_fdcan1, 0x200U, 0x202U, m3508_ratio, 0.0f, 1.0f},
+              [kAppWheelRb] = {&s_fdcan1, 0x200U, 0x203U, m3508_ratio, 0.0f, -1.0f},
+              [kAppWheelRf] = {&s_fdcan1, 0x200U, 0x204U, m3508_ratio, 0.0f, -1.0f},
           },
-      .gimbal_yaw = {NULL, 0x01U, 0x11U, 1.0f, 0.0f, 1.0f},
-      .gimbal_pitch = {NULL, 0x02U, 0x12U, 1.0f, 0.0f, 1.0f},
+      .gimbal_yaw = {&s_fdcan2, 0x01U, 0x11U, 1.0f, 0.0f, 1.0f},
+      .gimbal_pitch = {&s_fdcan3, 0x02U, 0x12U, 1.0f, 0.0f, 1.0f},
       .shoot_friction =
           {
-              [kAppFrictionLeft] = {NULL, 0x200U, 0x201U, 1.0f, 0.0f, 1.0f},
-              [kAppFrictionRight] = {NULL, 0x200U, 0x202U, 1.0f, 0.0f, -1.0f},
+              [kAppFrictionLeft] = {&s_fdcan3, 0x200U, 0x201U, 1.0f, 0.0f, 1.0f},
+              [kAppFrictionRight] = {&s_fdcan3, 0x200U, 0x202U, 1.0f, 0.0f, -1.0f},
           },
-      .shoot_dial = {NULL, 0x03U, 0x13U, 1.0f, 0.0f, 1.0f},
+      .shoot_dial = {&s_fdcan2, 0x03U, 0x13U, 1.0f, 0.0f, 1.0f},
   };
 
   memset(tuning, 0, sizeof(*tuning));
@@ -393,9 +398,6 @@ static void SetupRobot(void)
 
   RobotBusTxOps bus = {
       .send_can = TestCanSend,
-      .chassis_can = &s_bus_chassis,
-      .gimbal_can = &s_bus_gimbal,
-      .shoot_can = &s_bus_shoot,
   };
 
   Dt7Init();
@@ -411,24 +413,24 @@ static void FeedAllMotorsNormal(float chassis_rpm, float yaw_pos, float pitch_po
 {
   uint8_t rx[8];
   BuildDjiRxFrame(0U, (int16_t)chassis_rpm, 0, 30U, rx);
-  RobotCtrlOnChassisCanRx(&g_test_robot, 0x201U, rx);
-  RobotCtrlOnChassisCanRx(&g_test_robot, 0x202U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x201U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x202U, rx);
   BuildDjiRxFrame(0U, (int16_t)(-chassis_rpm), 0, 30U, rx);
-  RobotCtrlOnChassisCanRx(&g_test_robot, 0x203U, rx);
-  RobotCtrlOnChassisCanRx(&g_test_robot, 0x204U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x203U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x204U, rx);
 
   BuildDmRxFrame(0x01U, 1U, yaw_pos, 0.0f, 0.0f, rx);
-  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x11U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, rx);
   BuildDmRxFrame(0x02U, 1U, pitch_pos, 0.0f, 0.0f, rx);
-  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, rx);
 
   BuildDjiRxFrame(0U, (int16_t)fric_rpm, 0, 30U, rx);
-  RobotCtrlOnShootCanRx(&g_test_robot, 0x201U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x201U, rx);
   BuildDjiRxFrame(0U, (int16_t)(-fric_rpm), 0, 30U, rx);
-  RobotCtrlOnShootCanRx(&g_test_robot, 0x202U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x202U, rx);
 
   BuildDmRxFrame(0x03U, 1U, dial_pos, dial_vel, 0.0f, rx);
-  RobotCtrlOnShootCanRx(&g_test_robot, 0x13U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x13U, rx);
 }
 
 static void TestSafeStartupAndRcOffline(void)
@@ -484,9 +486,9 @@ static void TestDm4310LifecycleAndPitchGravityFf(void)
   HostAdvanceTick(60U);
   uint8_t dm_rx[8];
   BuildDmRxFrame(0x01U, 0U, 0.0f, 0.0f, 0.0f, dm_rx);
-  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x11U, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, dm_rx);
   BuildDmRxFrame(0x02U, 0U, 0.0f, 0.0f, 0.0f, dm_rx);
-  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, dm_rx);
 
   FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
   RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
@@ -498,9 +500,9 @@ static void TestDm4310LifecycleAndPitchGravityFf(void)
   /* Step 3: Motor confirms enabled (error=1) -> MIT pure torque (kp=0, kd=0, Pitch FF = 0.8 Nm) */
   HostAdvanceTick(5U);
   BuildDmRxFrame(0x01U, 1U, 0.0f, 0.0f, 0.0f, dm_rx);
-  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x11U, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, dm_rx);
   BuildDmRxFrame(0x02U, 1U, 0.0f, 0.0f, 0.0f, dm_rx);
-  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, dm_rx);
 
   RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
   float pitch_torque = DecodeMitTorque(s_can_log.dm_pitch.data);
@@ -515,7 +517,7 @@ static void TestDm4310LifecycleAndPitchGravityFf(void)
   /* Step 4: Motor fault (0x0A) -> torque zeroed and 0xFB clear error emitted */
   HostAdvanceTick(10U);
   BuildDmRxFrame(0x02U, 0x0AU, 0.0f, 0.0f, 0.0f, dm_rx);
-  RobotCtrlOnGimbalCanRx(&g_test_robot, 0x12U, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, dm_rx);
   RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
   assert(g_test_robot.pitch_motor.guard.state == kPeripheralStateFault);
   assert(NearF(g_test_robot.pitch_torque_cmd, 0.0f, 1e-6f));
@@ -732,7 +734,7 @@ static void TestShootFrictionHeatAndAntiJam(void)
   HostAdvanceTick(60U);
   uint8_t rx_left[8];
   BuildDjiRxFrame(0U, (int16_t)fric_rpm, 0, 30U, rx_left);
-  RobotCtrlOnShootCanRx(&g_test_robot, 0x201U, rx_left);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x201U, rx_left);
   FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
   RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
   RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
@@ -791,6 +793,36 @@ static void TestKeyMouseInputs(void)
   assert(g_test_robot.dial_state == kRobotDialUnjamming);
 }
 
+static void TestCanBusIsolationAndRouting(void)
+{
+  SetupRobot();
+  HostSetTick(50U);
+
+  /* Same 0x201 ID on FDCAN3 must update friction_motors[0] and NOT chassis_motors[0] */
+  uint8_t rx[8];
+  BuildDjiRxFrame(1000U, 3000, 0, 35U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x201U, rx);
+  assert(g_test_robot.friction_motors[kAppFrictionLeft].guard.has_rx_frame);
+  assert(!g_test_robot.chassis_motors[kAppWheelLf].guard.has_rx_frame);
+
+  /* Wrong-bus DM4310 feedback (e.g. Pitch 0x12 arriving on FDCAN2) must be ignored */
+  BuildDmRxFrame(0x02U, 1U, 0.25f, 0.0f, 0.0f, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x12U, rx);
+  assert(!g_test_robot.pitch_motor.guard.has_rx_frame);
+
+  /* Correct-bus DM4310 feedback (Pitch 0x12 on FDCAN3, Yaw 0x11 & Dial 0x13 on FDCAN2) */
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, rx);
+  assert(g_test_robot.pitch_motor.guard.has_rx_frame);
+
+  BuildDmRxFrame(0x01U, 1U, 0.1f, 0.0f, 0.0f, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, rx);
+  assert(g_test_robot.yaw_motor.guard.has_rx_frame);
+
+  BuildDmRxFrame(0x03U, 1U, 0.2f, 0.0f, 0.0f, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x13U, rx);
+  assert(g_test_robot.dial_motor.guard.has_rx_frame);
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -799,5 +831,6 @@ int main(void)
   TestImuYawCompensationAndFallback();
   TestShootFrictionHeatAndAntiJam();
   TestKeyMouseInputs();
+  TestCanBusIsolationAndRouting();
   return 0;
 }
