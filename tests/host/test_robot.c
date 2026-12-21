@@ -378,8 +378,8 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
   tuning->shoot.friction_temp_max_c = 85.0f;
   tuning->shoot.dial_temp_warn_c = 70.0f;
   tuning->shoot.dial_temp_max_c = 85.0f;
-  tuning->shoot.is_42mm_shooter = false;
-  tuning->shoot.heat_margin = 25U;
+  tuning->shoot.is_42mm_shooter = true;
+  tuning->shoot.heat_margin = 100U;
   tuning->shoot.allow_fire_without_referee = true;
 
   tuning->input = (AppInputConfig){
@@ -665,12 +665,13 @@ static void TestShootFrictionHeatAndAntiJam(void)
   FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
 
   RefereeGameRobotState rstate = {
-      .shooter_barrel_heat_limit = 100U,
+      .shooter_barrel_heat_limit = 200U,
       .chassis_power_limit = 80U,
   };
   RefereePowerHeatData pheat = {
       .buffer_energy = 60U,
-      .shooter_17mm_barrel_heat = 20U,
+      .shooter_17mm_barrel_heat = 500U, // 高于限值，验证 42mm 模式忽略 17mm 热量
+      .shooter_42mm_barrel_heat = 100U,
   };
   FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
   FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
@@ -732,8 +733,8 @@ static void TestShootFrictionHeatAndAntiJam(void)
   RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
   assert(g_test_robot.dial_state == kRobotDialIdle);
 
-  /* Heat gating: heat 80 + margin 25 >= limit 100 blocks firing */
-  pheat.shooter_17mm_barrel_heat = 80U;
+  /* Heat gating (42mm): heat 101 + margin 100 > limit 200 blocks firing */
+  pheat.shooter_42mm_barrel_heat = 101U;
   FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
   HostAdvanceTick(5U);
   FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
@@ -748,6 +749,40 @@ static void TestShootFrictionHeatAndAntiJam(void)
   RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
   RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
   assert(NearF(g_test_robot.dial_target_angle, blocked_ref, 1e-6f));
+
+  /* Level-1 42mm boundary: limit=100, margin=100 -> heat=0 allows firing, heat=1 blocks */
+  rstate.shooter_barrel_heat_limit = 100U;
+  pheat.shooter_42mm_barrel_heat = 0U;
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  float lvl1_ref = g_test_robot.dial_target_angle;
+
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.dial_target_angle - lvl1_ref,
+               g_test_robot.shoot_cfg.feed_angle, 1e-4f));
+
+  pheat.shooter_42mm_barrel_heat = 1U;
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  float lvl1_blocked_ref = g_test_robot.dial_target_angle;
+
+  HostAdvanceTick(5U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.dial_target_angle, lvl1_blocked_ref, 1e-6f));
 
   /* Dual friction interlock: if right friction motor goes offline, both must stop */
   HostAdvanceTick(60U);

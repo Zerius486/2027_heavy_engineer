@@ -1336,7 +1336,8 @@ static bool IsShooterHeatAllowed(const RobotSystem *sys,
   uint16_t limit = rstate.shooter_barrel_heat_limit;
   uint16_t heat = scfg->is_42mm_shooter ? pheat.shooter_42mm_barrel_heat
                                         : pheat.shooter_17mm_barrel_heat;
-  return (uint32_t)heat + (uint32_t)scfg->heat_margin < (uint32_t)limit;
+  // 使用 <= 允许满热量上限时的首发射击（如 42mm 一级 limit=100、margin=100、heat=0）
+  return (uint32_t)heat + (uint32_t)scfg->heat_margin <= (uint32_t)limit;
 }
 
 void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,

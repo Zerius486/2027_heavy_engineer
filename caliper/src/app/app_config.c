@@ -61,7 +61,7 @@ const AppGimbalConfig g_app_gimbal_config = {
     .pitch_max = 0.50f, // Pitch 上限 (rad), TBD
 };
 
-// 发射机构标称参数（2×无减速箱 M3508 摩擦轮 + DM4310 拨弹盘）
+// 发射机构标称参数（42mm 口径：2×无减速箱 M3508 摩擦轮 + DM4310 拨弹盘）
 const AppShootConfig g_app_shoot_config = {
     .friction_omega = 650.0f,                // 无减速箱 M3508 目标角速度 (rad/s, ~6200 RPM), TBD
     .feed_angle = (2.0f * (float)M_PI) / 8.0f, // 默认 8 槽拨弹盘单发角度 (rad), TBD
@@ -358,8 +358,8 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .friction_temp_max_c = 85.0f,
             .dial_temp_warn_c = 70.0f,
             .dial_temp_max_c = 85.0f,
-            .is_42mm_shooter = false,
-            .heat_margin = 25U,
+            .is_42mm_shooter = true,
+            .heat_margin = 100U, // RoboMaster 42mm 单发热量为 100，至少预留 1 发完整热量防超热量扣血
             .allow_fire_without_referee = true,
         },
     .input =
