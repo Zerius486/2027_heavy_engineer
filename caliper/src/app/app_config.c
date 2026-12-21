@@ -194,7 +194,10 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .omega_rise_rate = 15.0f,
             .omega_fall_rate = 20.0f,
             .spin_omega = 5.5f,
+            .spin_phase_lead_s = 0.025f,
             .max_wheel_rotor_omega = 800.0f,
+            .motor_temp_warn_c = 70.0f,
+            .motor_temp_max_c = 85.0f,
             .motor_power_model =
                 {
                     .copper_loss = 0.20f,
@@ -297,6 +300,9 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .lpf_cutoff_hz = 50.0f,
                 },
             .pitch_torque_max = 6.0f,
+            .use_imu_pitch_gravity_comp = true,
+            .dm_temp_warn_c = 70.0f,
+            .dm_temp_max_c = 85.0f,
             .dm_probe_period_ms = 50U,
             .dm_enable_retry_ms = 50U,
             .dm_clear_err_retry_ms = 100U,
@@ -346,6 +352,12 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .jam_detect_ms = 150U,
             .unjam_reverse_angle = 0.4f,
             .unjam_duration_ms = 200U,
+            .single_fire_window_ms = 100U,
+            .jam_max_retries = 3U,
+            .friction_temp_warn_c = 70.0f,
+            .friction_temp_max_c = 85.0f,
+            .dial_temp_warn_c = 70.0f,
+            .dial_temp_max_c = 85.0f,
             .is_42mm_shooter = false,
             .heat_margin = 25U,
             .allow_fire_without_referee = true,
@@ -356,8 +368,8 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .stick_full_scale = 660.0f,
             .rc_yaw_rate_max = 3.5f,
             .rc_pitch_rate_max = 2.0f,
-            .mouse_yaw_sens = 0.00018f,
-            .mouse_pitch_sens = 0.00015f,
+            .mouse_yaw_sens = 0.0025f,
+            .mouse_pitch_sens = 0.0020f,
             .mouse_pitch_dir = -1.0f,
             .mouse_precision_scale = 0.4f,
             .kb_normal_speed_scale = 0.7f,
@@ -365,6 +377,19 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .kb_slow_speed_scale = 0.35f,
             .burst_hold_ms = 250U,
             .wheel_spin_threshold = 300,
+        },
+    .imu =
+        {
+            .lever_arm = {0.0f, 0.0f, 0.0f}, // TBD：底盘板载 IMU 指向质心的杆臂向量 (m)
+            .lever_arm_diff_lpf = 0.01f,
+            .use_install_matrix = false,
+            .install_matrix = {1.0f, 0.0f, 0.0f,
+                               0.0f, 1.0f, 0.0f,
+                               0.0f, 0.0f, 1.0f},
+            .temp_read_divider = 50U,
+            .heater_warmup_timeout_ms = 0U, // 非阻塞后台恒温加热，避免冷启动卡顿
+            .heater_warmup_tolerance_c = 1.5f,
+            .enable_zupt = true,
         },
 };
 

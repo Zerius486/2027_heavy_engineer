@@ -13,6 +13,188 @@
 #include "app_task.h"
 #include "bsp_critical.h"
 
+static bool StateIsReady(PeripheralState state)
+{
+  return (state == kPeripheralStateDisabled) ||
+         (state == kPeripheralStateEnabled);
+}
+
+static bool StateIsEnabled(PeripheralState state)
+{
+  return state == kPeripheralStateEnabled;
+}
+
+static float ComputeThermalDerateScale(float temp_c, float warn_c, float max_c)
+{
+  if (!isfinite(temp_c) || !isfinite(warn_c) || !isfinite(max_c) ||
+      max_c <= warn_c || warn_c <= 0.0f)
+  {
+    return 1.0f;
+  }
+  if (temp_c <= warn_c)
+  {
+    return 1.0f;
+  }
+  if (temp_c >= max_c)
+  {
+    return 0.0f;
+  }
+  return (max_c - temp_c) / (max_c - warn_c);
+}
+
+static bool ReadDt7Snapshot(const Dt7Object *dt7, Dt7Snapshot *out)
+{
+  if (out == NULL)
+  {
+    return false;
+  }
+  memset(out, 0, sizeof(*out));
+  if (dt7 == NULL)
+  {
+    return false;
+  }
+  if (dt7 == &g_dt7_object)
+  {
+    return Dt7GetSnapshot(out);
+  }
+  uint32_t primask = BspEnterCritical();
+  out->rocker = dt7->rocker;
+  out->mouse = dt7->mouse;
+  out->key = dt7->key;
+  out->frame_count = dt7->frame_count;
+  out->last_update_tick = dt7->last_update_tick;
+  out->guard_state = dt7->guard.state;
+  BspExitCritical(primask);
+  return true;
+}
+
+static float ComputeWorldBarrelPitch(Quaternion q_wc, float yaw_rel,
+                                     float pitch_rel)
+{
+  Quaternion q_yaw = {
+      .w = cosf(0.5f * yaw_rel),
+      .x = 0.0f,
+      .y = 0.0f,
+      .z = sinf(0.5f * yaw_rel),
+  };
+  // FLU 右手系绕 +Y 正转会使枪口俯低，故枪口仰起 +pitch_rel 对应绕 +Y 旋转 -pitch_rel
+  Quaternion q_pitch = {
+      .w = cosf(-0.5f * pitch_rel),
+      .x = 0.0f,
+      .y = sinf(-0.5f * pitch_rel),
+      .z = 0.0f,
+  };
+  Quaternion q_wg = QuaternionNormalize(
+      QuaternionMultiply(QuaternionMultiply(q_wc, q_yaw), q_pitch));
+  float z_x = 2.0f * (q_wg.x * q_wg.z - q_wg.w * q_wg.y);
+  float z_z = 1.0f - 2.0f * (q_wg.x * q_wg.x + q_wg.y * q_wg.y);
+  return atan2f(z_x, z_z);
+}
+
+static void ClampVectorRadial(float *x, float *y, float max_mag)
+{
+  if (!isfinite(max_mag) || max_mag <= 0.0f)
+  {
+    *x = 0.0f;
+    *y = 0.0f;
+    return;
+  }
+  float mag = sqrtf((*x) * (*x) + (*y) * (*y));
+  if (mag > max_mag && mag > 1.0e-6f)
+  {
+    float scale = max_mag / mag;
+    *x *= scale;
+    *y *= scale;
+  }
+}
+
+static void UpdateGimbalFrameVelocityRamp(float *cur_x, float *cur_y,
+                                          float target_x, float target_y,
+                                          float max_speed, float rise_x,
+                                          float fall_x, float rise_y,
+                                          float fall_y, float dt)
+{
+  if (!isfinite(target_x))
+  {
+    target_x = 0.0f;
+  }
+  if (!isfinite(target_y))
+  {
+    target_y = 0.0f;
+  }
+  ClampVectorRadial(&target_x, &target_y, max_speed);
+
+  float dx = target_x - *cur_x;
+  float dy = target_y - *cur_y;
+  float dist = sqrtf(dx * dx + dy * dy);
+  if (dist > 1.0e-6f)
+  {
+    bool braking = ((*cur_x) * dx + (*cur_y) * dy) < 0.0f;
+    float rx = braking ? fall_x : rise_x;
+    float ry = braking ? fall_y : rise_y;
+    if (isfinite(rx) && isfinite(ry) && rx > 0.0f && ry > 0.0f)
+    {
+      float ux = dx / dist;
+      float uy = dy / dist;
+      float inv_rx = ux / rx;
+      float inv_ry = uy / ry;
+      float denom = sqrtf(inv_rx * inv_rx + inv_ry * inv_ry);
+      float a_max = (denom > 1.0e-6f) ? (1.0f / denom) : 0.0f;
+      float max_step = a_max * dt;
+      if (max_step < dist)
+      {
+        *cur_x += ux * max_step;
+        *cur_y += uy * max_step;
+      }
+      else
+      {
+        *cur_x = target_x;
+        *cur_y = target_y;
+      }
+    }
+    else
+    {
+      *cur_x = target_x;
+      *cur_y = target_y;
+    }
+  }
+  ClampVectorRadial(cur_x, cur_y, max_speed);
+}
+
+static void ReadRefereePowerPorts(const RefereeObject *referee,
+                                  bool *chassis_on, bool *gimbal_on,
+                                  bool *shoot_on)
+{
+  bool c_on = true;
+  bool g_on = true;
+  bool s_on = true;
+
+  if (referee != NULL && PeripheralIsOnline(&referee->guard))
+  {
+    RefereeGameRobotState rstate = {0};
+    // 仅当收到真实 0x0201 帧（robot_id != 0）时启用供电门控，兼容无 robot_id 的台架测试
+    if (RefereeGetRobotState(referee, &rstate) && rstate.robot_id != 0U)
+    {
+      c_on = (rstate.power_management_chassis_output != 0U);
+      g_on = (rstate.power_management_gimbal_output != 0U);
+      s_on = (rstate.power_management_shooter_output != 0U);
+    }
+  }
+
+  if (chassis_on != NULL)
+  {
+    *chassis_on = c_on;
+  }
+  if (gimbal_on != NULL)
+  {
+    *gimbal_on = g_on;
+  }
+  if (shoot_on != NULL)
+  {
+    *shoot_on = s_on;
+  }
+}
+
 static float SafeRatio(float ratio)
 {
   return (isfinite(ratio) && ratio > 0.0f) ? ratio : 1.0f;
@@ -238,6 +420,10 @@ bool RobotCtrlInit(RobotSystem *sys, const AppChassisConfig *chassis_cfg,
   sys->prev_sw1 = kRcSwDown;
   sys->prev_sw2 = kRcSwDown;
   sys->kb_chassis_mode = kRobotChassisFollow;
+  sys->imu.chassis_quat = (Quaternion){.w = 1.0f, .x = 0.0f, .y = 0.0f, .z = 0.0f};
+  sys->chassis_power_on = true;
+  sys->gimbal_power_on = true;
+  sys->shoot_power_on = true;
 
   // 1. 初始化底盘 4×M3508（1 阶 LADRC）
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
@@ -364,6 +550,8 @@ void RobotCtrlUpdateImuSnapshot(RobotSystem *sys, const Bmi088Object *imu)
   {
     uint32_t primask = BspEnterCritical();
     sys->imu.valid = false;
+    sys->imu.chassis_quat =
+        (Quaternion){.w = 1.0f, .x = 0.0f, .y = 0.0f, .z = 0.0f};
     sys->imu.chassis_yaw_rate = 0.0f;
     sys->imu_yaw_inited = false;
     BspExitCritical(primask);
@@ -371,9 +559,47 @@ void RobotCtrlUpdateImuSnapshot(RobotSystem *sys, const Bmi088Object *imu)
   }
 
   float raw_yaw = imu->euler.yaw;
-  float yaw_rate = imu->corrected_gyro[2] - imu->gyro_bias[2];
   float roll = isfinite(imu->euler.roll) ? imu->euler.roll : 0.0f;
   float pitch = isfinite(imu->euler.pitch) ? imu->euler.pitch : 0.0f;
+
+  Quaternion q = Bmi088ImuGetQuaternion(imu);
+  bool q_valid = isfinite(q.w) && isfinite(q.x) && isfinite(q.y) &&
+                 isfinite(q.z) &&
+                 ((q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z) >= 1.0e-6f);
+  if (q_valid)
+  {
+    q = QuaternionNormalize(q);
+  }
+  else
+  {
+    Euler e = {.roll = roll, .pitch = pitch, .yaw = raw_yaw};
+    q = QuaternionNormalize(EulerToQuaternion(e));
+  }
+
+  float yaw_rate = 0.0f;
+  if (imu->imu_eskf.is_inited != 0U && isfinite(imu->euler_rate.yaw_rate))
+  {
+    yaw_rate = imu->euler_rate.yaw_rate;
+  }
+  else if (isfinite(imu->euler_rate.yaw_rate) &&
+           fabsf(imu->euler_rate.yaw_rate) > 1.0e-7f)
+  {
+    yaw_rate = imu->euler_rate.yaw_rate;
+  }
+  else
+  {
+    float q_body = (isfinite(imu->corrected_gyro[1]) &&
+                    isfinite(imu->gyro_bias[1]))
+                       ? (imu->corrected_gyro[1] - imu->gyro_bias[1])
+                       : 0.0f;
+    float r_body = imu->corrected_gyro[2] - imu->gyro_bias[2];
+    float cos_p = cosf(pitch);
+    if (fabsf(cos_p) < 1.0e-4f)
+    {
+      cos_p = copysignf(1.0e-4f, cos_p);
+    }
+    yaw_rate = (q_body * sinf(roll) + r_body * cosf(roll)) / cos_p;
+  }
 
   uint32_t primask = BspEnterCritical();
   if (!sys->imu_yaw_inited)
@@ -389,6 +615,7 @@ void RobotCtrlUpdateImuSnapshot(RobotSystem *sys, const Bmi088Object *imu)
     sys->imu_prev_yaw = raw_yaw;
   }
   sys->imu.valid = true;
+  sys->imu.chassis_quat = q;
   sys->imu.chassis_yaw_continuous = (float)sys->imu_continuous_yaw;
   sys->imu.chassis_yaw_rate = yaw_rate;
   sys->imu.chassis_roll = roll;
@@ -404,19 +631,19 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
     return;
   }
 
-  Dt7Object rc_copy = {0};
-  if (dt7 != NULL)
-  {
-    uint32_t primask = BspEnterCritical();
-    rc_copy = *dt7;
-    BspExitCritical(primask);
-  }
+  Dt7Snapshot rc_snap = {0};
+  bool has_dt7 = ReadDt7Snapshot(dt7, &rc_snap);
+  bool has_new_rc_frame = !sys->has_dt7_frame_count ||
+                          (rc_snap.frame_count != sys->prev_dt7_frame_count);
+  sys->prev_dt7_frame_count = rc_snap.frame_count;
+  sys->has_dt7_frame_count = true;
 
   const AppInputConfig *icfg = &sys->tuning.input;
   RobotInputCommand cmd = {0};
+  bool clear_fault_edge = false;
 
-  bool rc_safe = (dt7 == NULL) || !PeripheralIsReady(&rc_copy.guard) ||
-                 SwitchIsDown(rc_copy.rocker.sw2) ||
+  bool rc_safe = !has_dt7 || !StateIsReady(rc_snap.guard_state) ||
+                 SwitchIsDown(rc_snap.rocker.sw2) ||
                  PeripheralManagerIsEmergencyStopped();
 
   if (rc_safe)
@@ -426,42 +653,49 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
     sys->fire_armed = false;
     sys->fire_hold_timing = false;
     sys->kb_friction_on = false;
+    sys->prev_wheel_clear_active = false;
     sys->latched_single_fire = false;
     sys->latched_manual_unjam = false;
-    sys->latched_clear_fault = false;
 
     uint32_t primask = BspEnterCritical();
     sys->input = cmd;
     BspExitCritical(primask);
 
-    sys->prev_sw1 = rc_copy.rocker.sw1;
-    sys->prev_sw2 = rc_copy.rocker.sw2;
-    sys->prev_key_q = rc_copy.key.q;
-    sys->prev_key_e = rc_copy.key.e;
-    sys->prev_key_f = rc_copy.key.f;
-    sys->prev_key_r = rc_copy.key.r;
-    sys->prev_mouse_l = rc_copy.mouse.l;
+    sys->prev_sw1 = rc_snap.rocker.sw1;
+    sys->prev_sw2 = rc_snap.rocker.sw2;
+    sys->prev_key_q = rc_snap.key.q;
+    sys->prev_key_e = rc_snap.key.e;
+    sys->prev_key_f = rc_snap.key.f;
+    sys->prev_key_r = rc_snap.key.r;
+    sys->prev_mouse_l = rc_snap.mouse.l;
     return;
   }
 
-  if (SwitchIsMid(rc_copy.rocker.sw2))
+  if (SwitchIsMid(rc_snap.rocker.sw2))
   {
     // 遥控器模式（SW2 中位）
     cmd.master_mode = kRobotModeRc;
     if (sys->prev_sw2 != kRcSwMid)
     {
       // 刚进入遥控器模式时，若 SW1 已在上位则锁定发射，防止切档误发
-      sys->fire_armed = !SwitchIsUp(rc_copy.rocker.sw1);
+      sys->fire_armed = !SwitchIsUp(rc_snap.rocker.sw1);
       sys->fire_hold_timing = false;
+      sys->prev_wheel_clear_active = false;
     }
 
-    float nx = NormalizeStick(rc_copy.rocker.ch3, icfg->stick_deadband,
+    float nx = NormalizeStick(rc_snap.rocker.ch3, icfg->stick_deadband,
                               icfg->stick_full_scale);
-    float ny = -NormalizeStick(rc_copy.rocker.ch2, icfg->stick_deadband,
+    float ny = -NormalizeStick(rc_snap.rocker.ch2, icfg->stick_deadband,
                                icfg->stick_full_scale);
-    float nyaw = -NormalizeStick(rc_copy.rocker.ch0, icfg->stick_deadband,
+    float stick_norm = sqrtf(nx * nx + ny * ny);
+    if (stick_norm > 1.0f)
+    {
+      nx /= stick_norm;
+      ny /= stick_norm;
+    }
+    float nyaw = -NormalizeStick(rc_snap.rocker.ch0, icfg->stick_deadband,
                                  icfg->stick_full_scale);
-    float npitch = NormalizeStick(rc_copy.rocker.ch1, icfg->stick_deadband,
+    float npitch = NormalizeStick(rc_snap.rocker.ch1, icfg->stick_deadband,
                                   icfg->stick_full_scale);
 
     cmd.vx_gimbal = nx * sys->chassis_cfg.max_speed;
@@ -469,25 +703,24 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
     cmd.yaw_delta = nyaw * icfg->rc_yaw_rate_max * dt;
     cmd.pitch_delta = npitch * icfg->rc_pitch_rate_max * dt;
 
-    cmd.chassis_mode =
-        (rc_copy.rocker.wheel > icfg->wheel_spin_threshold ||
-         rc_copy.rocker.wheel < -icfg->wheel_spin_threshold)
-            ? kRobotChassisSpin
-            : kRobotChassisFollow;
+    // 拨轮正方向触发小陀螺；负方向与清错解耦，避免 SW1 下位清错时误转底盘
+    cmd.chassis_mode = (rc_snap.rocker.wheel > icfg->wheel_spin_threshold)
+                           ? kRobotChassisSpin
+                           : kRobotChassisFollow;
 
-    if (SwitchIsDown(rc_copy.rocker.sw1))
+    if (SwitchIsDown(rc_snap.rocker.sw1))
     {
       cmd.friction_enabled = false;
       sys->fire_armed = true;
       sys->fire_hold_timing = false;
     }
-    else if (SwitchIsMid(rc_copy.rocker.sw1))
+    else if (SwitchIsMid(rc_snap.rocker.sw1))
     {
       cmd.friction_enabled = true;
       sys->fire_armed = true;
       sys->fire_hold_timing = false;
     }
-    else if (SwitchIsUp(rc_copy.rocker.sw1))
+    else if (SwitchIsUp(rc_snap.rocker.sw1))
     {
       cmd.friction_enabled = true;
       if (sys->fire_armed)
@@ -507,20 +740,24 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
       }
     }
 
-    if (rc_copy.rocker.wheel < -icfg->wheel_spin_threshold &&
-        sys->prev_sw1 == kRcSwDown && SwitchIsDown(rc_copy.rocker.sw1))
+    bool wheel_clear_active =
+        (rc_snap.rocker.wheel < -icfg->wheel_spin_threshold) &&
+        SwitchIsDown(rc_snap.rocker.sw1);
+    if (wheel_clear_active && !sys->prev_wheel_clear_active)
     {
-      // 下位时拨轮向下：可触发清错自愈（非强制）
-      sys->latched_clear_fault = true;
+      // 下位时拨轮向下边沿：单次递增清错序号，广播给云台与发射双消费者
+      clear_fault_edge = true;
     }
+    sys->prev_wheel_clear_active = wheel_clear_active;
   }
   else
   {
     // 键鼠模式（SW2 上位）
     cmd.master_mode = kRobotModeKeyMouse;
+    sys->prev_wheel_clear_active = false;
     if (sys->prev_sw2 != kRcSwUp)
     {
-      sys->fire_armed = (rc_copy.mouse.l == 0U);
+      sys->fire_armed = (rc_snap.mouse.l == 0U);
       sys->fire_hold_timing = false;
       if (sys->kb_chassis_mode == kRobotChassisDisabled)
       {
@@ -529,40 +766,40 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
     }
 
     // Q: 跟随 <-> 小陀螺; E: 跟随 <-> 分离
-    if (rc_copy.key.q != 0U && sys->prev_key_q == 0U)
+    if (rc_snap.key.q != 0U && sys->prev_key_q == 0U)
     {
       sys->kb_chassis_mode = (sys->kb_chassis_mode == kRobotChassisSpin)
                                  ? kRobotChassisFollow
                                  : kRobotChassisSpin;
     }
-    if (rc_copy.key.e != 0U && sys->prev_key_e == 0U)
+    if (rc_snap.key.e != 0U && sys->prev_key_e == 0U)
     {
       sys->kb_chassis_mode = (sys->kb_chassis_mode == kRobotChassisSeparate)
                                  ? kRobotChassisFollow
                                  : kRobotChassisSeparate;
     }
-    if (rc_copy.key.f != 0U && sys->prev_key_f == 0U)
+    if (rc_snap.key.f != 0U && sys->prev_key_f == 0U)
     {
       sys->kb_friction_on = !sys->kb_friction_on;
     }
-    if (rc_copy.key.r != 0U && sys->prev_key_r == 0U)
+    if (rc_snap.key.r != 0U && sys->prev_key_r == 0U)
     {
       sys->latched_manual_unjam = true;
-      sys->latched_clear_fault = true;
+      clear_fault_edge = true;
     }
 
     float speed_scale = icfg->kb_normal_speed_scale;
-    if (rc_copy.key.shift != 0U)
+    if (rc_snap.key.shift != 0U)
     {
       speed_scale = icfg->kb_boost_speed_scale;
     }
-    else if (rc_copy.key.ctrl != 0U)
+    else if (rc_snap.key.ctrl != 0U)
     {
       speed_scale = icfg->kb_slow_speed_scale;
     }
 
-    float move_x = (float)((int16_t)rc_copy.key.w - (int16_t)rc_copy.key.s);
-    float move_y = (float)((int16_t)rc_copy.key.a - (int16_t)rc_copy.key.d);
+    float move_x = (float)((int16_t)rc_snap.key.w - (int16_t)rc_snap.key.s);
+    float move_y = (float)((int16_t)rc_snap.key.a - (int16_t)rc_snap.key.d);
     float norm = sqrtf(move_x * move_x + move_y * move_y);
     if (norm > 1.0f)
     {
@@ -574,14 +811,23 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
     cmd.vx_gimbal = move_x * sys->chassis_cfg.max_speed * speed_scale;
     cmd.vy_gimbal = move_y * sys->chassis_cfg.max_speed * speed_scale;
 
-    float aim_scale = (rc_copy.mouse.r != 0U) ? icfg->mouse_precision_scale : 1.0f;
-    cmd.yaw_delta = -(float)rc_copy.mouse.x * icfg->mouse_yaw_sens * aim_scale;
-    cmd.pitch_delta =
-        (float)rc_copy.mouse.y * icfg->mouse_pitch_sens * icfg->mouse_pitch_dir *
-        aim_scale;
+    if (has_new_rc_frame)
+    {
+      float aim_scale =
+          (rc_snap.mouse.r != 0U) ? icfg->mouse_precision_scale : 1.0f;
+      cmd.yaw_delta =
+          -(float)rc_snap.mouse.x * icfg->mouse_yaw_sens * aim_scale;
+      cmd.pitch_delta = (float)rc_snap.mouse.y * icfg->mouse_pitch_sens *
+                        icfg->mouse_pitch_dir * aim_scale;
+    }
+    else
+    {
+      cmd.yaw_delta = 0.0f;
+      cmd.pitch_delta = 0.0f;
+    }
 
     cmd.friction_enabled = sys->kb_friction_on;
-    if (rc_copy.mouse.l == 0U)
+    if (rc_snap.mouse.l == 0U)
     {
       sys->fire_armed = true;
       sys->fire_hold_timing = false;
@@ -605,30 +851,46 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
 
   // 将边沿脉冲锁存并发布，确保不同周期任务（如 Shoot 消费单发）不丢脉冲
   uint32_t primask = BspEnterCritical();
+  if (clear_fault_edge)
+  {
+    sys->clear_fault_seq++;
+  }
   cmd.fire_single_pulse = sys->latched_single_fire;
   cmd.manual_unjam_pulse = sys->latched_manual_unjam;
-  cmd.clear_fault_pulse = sys->latched_clear_fault;
+  cmd.clear_fault_pulse = clear_fault_edge;
   sys->input = cmd;
   BspExitCritical(primask);
 
-  sys->prev_sw1 = rc_copy.rocker.sw1;
-  sys->prev_sw2 = rc_copy.rocker.sw2;
-  sys->prev_key_q = rc_copy.key.q;
-  sys->prev_key_e = rc_copy.key.e;
-  sys->prev_key_f = rc_copy.key.f;
-  sys->prev_key_r = rc_copy.key.r;
-  sys->prev_mouse_l = rc_copy.mouse.l;
+  sys->prev_sw1 = rc_snap.rocker.sw1;
+  sys->prev_sw2 = rc_snap.rocker.sw2;
+  sys->prev_key_q = rc_snap.key.q;
+  sys->prev_key_e = rc_snap.key.e;
+  sys->prev_key_f = rc_snap.key.f;
+  sys->prev_key_r = rc_snap.key.r;
+  sys->prev_mouse_l = rc_snap.mouse.l;
 }
 
 void RobotCtrlStepManager(RobotSystem *sys, RefereeObject *referee,
                           uint32_t now_ms)
 {
-  (void)sys;
   if (referee != NULL)
   {
     RefereeUpdate(referee);
   }
   PeripheralManagerUpdateAll(now_ms);
+
+  if (sys != NULL && sys->initialized)
+  {
+    bool c_on = true;
+    bool g_on = true;
+    bool s_on = true;
+    ReadRefereePowerPorts(referee, &c_on, &g_on, &s_on);
+    uint32_t primask = BspEnterCritical();
+    sys->chassis_power_on = c_on;
+    sys->gimbal_power_on = g_on;
+    sys->shoot_power_on = s_on;
+    BspExitCritical(primask);
+  }
 
   if (PeripheralManagerHasCriticalFault() ||
       !PeripheralManagerIsAllCriticalOnline())
@@ -650,41 +912,75 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
 
   RobotInputCommand input = {0};
   RobotImuSnapshot imu = {0};
-  bool clear_fault_req = false;
+  bool gimbal_power_on = true;
+  uint32_t clear_seq = 0U;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
   imu = sys->imu;
-  clear_fault_req = sys->latched_clear_fault;
+  gimbal_power_on = sys->gimbal_power_on;
+  clear_seq = sys->clear_fault_seq;
   BspExitCritical(primask);
+
+  bool clear_fault_req = (clear_seq != sys->gimbal_clear_fault_seen_seq);
+  sys->gimbal_clear_fault_seen_seq = clear_seq;
+
+  DmMotorSnapshot yaw_snap = {0};
+  DmMotorSnapshot pitch_snap = {0};
+  (void)DmMotorGetSnapshot(&sys->yaw_motor, &yaw_snap);
+  (void)DmMotorGetSnapshot(&sys->pitch_motor, &pitch_snap);
 
   float yaw_ratio = SafeRatio(sys->motor_map.gimbal_yaw.reduction_ratio);
   float pitch_ratio = SafeRatio(sys->motor_map.gimbal_pitch.reduction_ratio);
   float yaw_rel =
-      (sys->yaw_motor.state.angle - sys->motor_map.gimbal_yaw.zero_angle) /
-      yaw_ratio;
-  float yaw_rel_omega = sys->yaw_motor.state.omega / yaw_ratio;
+      (yaw_snap.angle - sys->motor_map.gimbal_yaw.zero_angle) / yaw_ratio;
+  float yaw_rel_omega = yaw_snap.omega / yaw_ratio;
   float pitch_rel =
-      (sys->pitch_motor.state.angle - sys->motor_map.gimbal_pitch.zero_angle) /
-      pitch_ratio;
-  float pitch_rel_omega = sys->pitch_motor.state.omega / pitch_ratio;
+      (pitch_snap.angle - sys->motor_map.gimbal_pitch.zero_angle) / pitch_ratio;
+  float pitch_rel_omega = pitch_snap.omega / pitch_ratio;
 
-  bool yaw_rel_valid = sys->yaw_motor.state.angle_initialized &&
-                       PeripheralIsReady(&sys->yaw_motor.guard);
+  bool yaw_rel_valid =
+      yaw_snap.angle_initialized && StateIsReady(yaw_snap.guard_state);
 
   primask = BspEnterCritical();
   sys->yaw_rel_angle = yaw_rel;
   sys->yaw_rel_valid = yaw_rel_valid;
   BspExitCritical(primask);
 
-  bool active = (input.master_mode != kRobotModeSafe) &&
+  const AppGimbalControlConfig *gcfg = &sys->tuning.gimbal;
+  float yaw_temp = fmaxf(yaw_snap.temperature_mos, yaw_snap.temperature_rotor);
+  float pitch_temp =
+      fmaxf(pitch_snap.temperature_mos, pitch_snap.temperature_rotor);
+  sys->gimbal_max_temp_c = fmaxf(yaw_temp, pitch_temp);
+
+  float yaw_torque_limit =
+      gcfg->yaw_torque_max *
+      ComputeThermalDerateScale(yaw_temp, gcfg->dm_temp_warn_c,
+                                gcfg->dm_temp_max_c);
+  float pitch_torque_limit =
+      gcfg->pitch_torque_max *
+      ComputeThermalDerateScale(pitch_temp, gcfg->dm_temp_warn_c,
+                                gcfg->dm_temp_max_c);
+
+  bool active = (input.master_mode != kRobotModeSafe) && gimbal_power_on &&
                 !PeripheralManagerIsEmergencyStopped();
 
-  const AppGimbalControlConfig *gcfg = &sys->tuning.gimbal;
   bool use_imu = gcfg->use_imu_yaw_comp && imu.valid;
   float yaw_fb = use_imu ? (imu.chassis_yaw_continuous + yaw_rel) : yaw_rel;
   float yaw_omega_fb =
       use_imu ? (imu.chassis_yaw_rate + yaw_rel_omega) : yaw_rel_omega;
+
+  float pitch_gravity_angle = pitch_rel;
+  if (gcfg->use_imu_pitch_gravity_comp && imu.valid && yaw_rel_valid)
+  {
+    float world_pitch =
+        ComputeWorldBarrelPitch(imu.chassis_quat, yaw_rel, pitch_rel);
+    if (isfinite(world_pitch))
+    {
+      pitch_gravity_angle = world_pitch;
+    }
+  }
+  sys->pitch_world_angle = pitch_gravity_angle;
 
   if (!active)
   {
@@ -755,15 +1051,15 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   GimbalFeedforwardOutput yaw_ff_out = GimbalFeedforwardCalculate(
       &sys->yaw_ff, yaw_ref_omega, 0.0f, yaw_rel, dt);
   GimbalFeedforwardOutput pitch_ff_out = GimbalFeedforwardCalculate(
-      &sys->pitch_ff, pitch_ref_omega, 0.0f, pitch_rel, dt);
+      &sys->pitch_ff, pitch_ref_omega, 0.0f, pitch_gravity_angle, dt);
 
   float yaw_torque = 0.0f;
-  if (PeripheralIsEnabled(&sys->yaw_motor.guard))
+  if (StateIsEnabled(yaw_snap.guard_state))
   {
     yaw_torque = ComputeCascadeTorque(
         &sys->yaw_pos_pid, &sys->yaw_vel_pid, sys->yaw_target, yaw_fb,
         yaw_omega_fb, yaw_ff_out.omega_ff, yaw_ff_out.output_ff,
-        gcfg->yaw_torque_max);
+        yaw_torque_limit);
   }
   else
   {
@@ -772,18 +1068,21 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   }
 
   float pitch_torque = 0.0f;
-  if (PeripheralIsEnabled(&sys->pitch_motor.guard))
+  if (StateIsEnabled(pitch_snap.guard_state))
   {
     pitch_torque = ComputeCascadeTorque(
         &sys->pitch_pos_pid, &sys->pitch_vel_pid, sys->pitch_target, pitch_rel,
         pitch_rel_omega, pitch_ff_out.omega_ff, pitch_ff_out.output_ff,
-        gcfg->pitch_torque_max);
+        pitch_torque_limit);
   }
   else
   {
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
-    sys->pitch_target = MathClamp(pitch_rel, sys->gimbal_cfg.pitch_min,
-                                  sys->gimbal_cfg.pitch_max);
+    sys->pitch_target =
+        (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+            ? MathClamp(pitch_rel, sys->gimbal_cfg.pitch_min,
+                        sys->gimbal_cfg.pitch_max)
+            : pitch_rel;
   }
 
   sys->yaw_torque_cmd = yaw_torque;
@@ -807,18 +1106,30 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   }
 
   RobotInputCommand input = {0};
+  RobotImuSnapshot imu = {0};
   float yaw_rel = 0.0f;
   bool yaw_rel_valid = false;
+  bool chassis_power_on = true;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
+  imu = sys->imu;
   yaw_rel = sys->yaw_rel_angle;
   yaw_rel_valid = sys->yaw_rel_valid;
+  chassis_power_on = sys->chassis_power_on;
   BspExitCritical(primask);
+
+  if (referee != NULL)
+  {
+    ReadRefereePowerPorts(referee, &chassis_power_on, NULL, NULL);
+    primask = BspEnterCritical();
+    sys->chassis_power_on = chassis_power_on;
+    BspExitCritical(primask);
+  }
 
   bool active = (input.master_mode != kRobotModeSafe) &&
                 (input.chassis_mode != kRobotChassisDisabled) &&
-                !PeripheralManagerIsEmergencyStopped();
+                chassis_power_on && !PeripheralManagerIsEmergencyStopped();
 
   DjiMotor *group[kAppWheelCount] = {
       &sys->chassis_motors[kAppWheelLf],
@@ -836,8 +1147,8 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
       sys->last_allocated_currents[i] = 0.0f;
     }
     PidReset(&sys->follow_pid);
-    sys->ramp_vx.value = 0.0f;
-    sys->ramp_vy.value = 0.0f;
+    sys->ramp_vx_gimbal = 0.0f;
+    sys->ramp_vy_gimbal = 0.0f;
     sys->ramp_omega.value = 0.0f;
     sys->chassis_active = false;
     DjiMotorPackCurrentGroup(group, kAppWheelCount,
@@ -849,24 +1160,27 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
 
   const AppChassisControlConfig *ccfg = &sys->tuning.chassis;
 
-  // 1. 就绪的 M3508 自动请求使能
+  DjiMotorSnapshot wheel_snaps[kAppWheelCount];
+  float max_wheel_temp = 0.0f;
+  // 1. 采集原子快照并请求使能就绪的 M3508
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
-    if (PeripheralIsReady(&sys->chassis_motors[i].guard) &&
-        !PeripheralIsEnabled(&sys->chassis_motors[i].guard))
+    memset(&wheel_snaps[i], 0, sizeof(wheel_snaps[i]));
+    (void)DjiMotorGetSnapshot(&sys->chassis_motors[i], &wheel_snaps[i]);
+    if (wheel_snaps[i].temperature > max_wheel_temp)
+    {
+      max_wheel_temp = wheel_snaps[i].temperature;
+    }
+    if (StateIsReady(wheel_snaps[i].guard_state) &&
+        !StateIsEnabled(wheel_snaps[i].guard_state))
     {
       (void)DjiMotorEnable(&sys->chassis_motors[i]);
     }
   }
+  sys->chassis_max_temp_c = max_wheel_temp;
 
-  // 2. 云台系期望速度旋转换算至底盘系
+  // 2. 底盘协调角速度目标
   float theta = yaw_rel_valid ? MathWrapPi(yaw_rel) : 0.0f;
-  float cos_t = cosf(theta);
-  float sin_t = sinf(theta);
-  float vx_target = input.vx_gimbal * cos_t - input.vy_gimbal * sin_t;
-  float vy_target = input.vx_gimbal * sin_t + input.vy_gimbal * cos_t;
-
-  // 3. 底盘协调角速度目标
   float omega_target = 0.0f;
   if (input.chassis_mode == kRobotChassisFollow && yaw_rel_valid)
   {
@@ -883,20 +1197,31 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     omega_target = 0.0f;
   }
 
-  float vx_cmd = MotionRampUpdate(&sys->ramp_vx, vx_target, ccfg->vx_rise_rate,
-                                  ccfg->vx_fall_rate, dt);
-  float vy_cmd = MotionRampUpdate(&sys->ramp_vy, vy_target, ccfg->vy_rise_rate,
-                                  ccfg->vy_fall_rate, dt);
   float omega_cmd =
       MotionRampUpdate(&sys->ramp_omega, omega_target, ccfg->omega_rise_rate,
                        ccfg->omega_fall_rate, dt);
-
-  vx_cmd = MathClamp(vx_cmd, -sys->chassis_cfg.max_speed,
-                     sys->chassis_cfg.max_speed);
-  vy_cmd = MathClamp(vy_cmd, -sys->chassis_cfg.max_speed,
-                     sys->chassis_cfg.max_speed);
   omega_cmd = MathClamp(omega_cmd, -sys->chassis_cfg.max_omega,
                         sys->chassis_cfg.max_omega);
+
+  // 3. 在云台系执行二维矢量加减速斜坡，再带小陀螺相位超前旋转至底盘系
+  UpdateGimbalFrameVelocityRamp(
+      &sys->ramp_vx_gimbal, &sys->ramp_vy_gimbal, input.vx_gimbal,
+      input.vy_gimbal, sys->chassis_cfg.max_speed, ccfg->vx_rise_rate,
+      ccfg->vx_fall_rate, ccfg->vy_rise_rate, ccfg->vy_fall_rate, dt);
+
+  float lead_s =
+      (isfinite(ccfg->spin_phase_lead_s) && ccfg->spin_phase_lead_s > 0.0f)
+          ? ccfg->spin_phase_lead_s
+          : 0.0f;
+  float omega_lead = (imu.valid && isfinite(imu.chassis_yaw_rate))
+                         ? imu.chassis_yaw_rate
+                         : omega_cmd;
+  float theta_rot =
+      yaw_rel_valid ? MathWrapPi(theta - omega_lead * lead_s) : 0.0f;
+  float cos_t = cosf(theta_rot);
+  float sin_t = sinf(theta_rot);
+  float vx_cmd = sys->ramp_vx_gimbal * cos_t - sys->ramp_vy_gimbal * sin_t;
+  float vy_cmd = sys->ramp_vx_gimbal * sin_t + sys->ramp_vy_gimbal * cos_t;
 
   // 4. 麦克纳姆轮逆运动学解算 + 转子速度限幅等比缩放
   ChassisSetVelocity(&sys->kinetics, vx_cmd, vy_cmd, omega_cmd);
@@ -928,27 +1253,40 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     }
   }
 
-  // 5. 执行 1 阶 LADRC 速度环并采集期望电流
+  // 5. 执行 1 阶 LADRC 速度环并按温度线性降额限幅期望电流
+  float max_wheel_cur[kAppWheelCount] = {0};
   float desired_currents[kAppWheelCount] = {0};
   float measured_omegas[kAppWheelCount] = {0};
   PowerMotorModel models[kAppWheelCount];
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
+    float scale = ComputeThermalDerateScale(wheel_snaps[i].temperature,
+                                            ccfg->motor_temp_warn_c,
+                                            ccfg->motor_temp_max_c);
+    max_wheel_cur[i] = kDjiM3508MotorCurrentLimitA * scale;
     sys->chassis_motors[i].state.given_omega = desired_rotor_omega[i];
     DjiMotorCurrentCalculate(&sys->chassis_motors[i]);
-    desired_currents[i] = sys->chassis_motors[i].state.given_current;
-    measured_omegas[i] = sys->chassis_motors[i].state.omega;
+    desired_currents[i] =
+        MathClamp(sys->chassis_motors[i].state.given_current,
+                  -max_wheel_cur[i], max_wheel_cur[i]);
+    measured_omegas[i] = wheel_snaps[i].omega;
     models[i] = ccfg->motor_power_model;
   }
 
   // 6. 裁判系统缓冲能量功率预算与等比例缩放分配（保留麦轮合外力方向）
   float ref_limit = ccfg->fallback_power_limit;
   float ref_buffer = ccfg->fallback_buffer_energy;
-  if (referee != NULL && PeripheralIsOnline(&referee->guard) &&
-      referee->game_robot_state.chassis_power_limit > 0U)
+  if (referee != NULL && PeripheralIsOnline(&referee->guard))
   {
-    ref_limit = (float)referee->game_robot_state.chassis_power_limit;
-    ref_buffer = (float)referee->power_heat_data.buffer_energy;
+    RefereeGameRobotState rstate = {0};
+    RefereePowerHeatData pheat = {0};
+    if (RefereeGetRobotState(referee, &rstate) &&
+        RefereeGetPowerHeat(referee, &pheat) &&
+        rstate.chassis_power_limit > 0U)
+    {
+      ref_limit = (float)rstate.chassis_power_limit;
+      ref_buffer = (float)pheat.buffer_energy;
+    }
   }
   float budget = PowerBudgetUpdate(&sys->power_budget, ref_limit, ref_buffer,
                                    false, 0.0f, false, now_ms);
@@ -962,12 +1300,14 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
                         allocated_currents);
   }
 
-  // 7. 回灌实际执行电流防 LESO 饱和并打包发送 0x200
+  // 7. 二次热保护限幅、回灌实际执行电流防 LESO 饱和并打包发送 0x200
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
-    sys->chassis_motors[i].state.given_current = allocated_currents[i];
-    sys->last_allocated_currents[i] = allocated_currents[i];
-    DjiMotorTrackOutput(&sys->chassis_motors[i], allocated_currents[i]);
+    float clamped = MathClamp(allocated_currents[i], -max_wheel_cur[i],
+                              max_wheel_cur[i]);
+    sys->chassis_motors[i].state.given_current = clamped;
+    sys->last_allocated_currents[i] = clamped;
+    DjiMotorTrackOutput(&sys->chassis_motors[i], clamped);
   }
 
   sys->chassis_active = true;
@@ -981,15 +1321,21 @@ static bool IsShooterHeatAllowed(const RobotSystem *sys,
                                  const RefereeObject *referee)
 {
   const AppShootControlConfig *scfg = &sys->tuning.shoot;
-  if (referee == NULL || !PeripheralIsOnline(&referee->guard) ||
-      referee->game_robot_state.shooter_barrel_heat_limit == 0U)
+  if (referee == NULL || !PeripheralIsOnline(&referee->guard))
   {
     return scfg->allow_fire_without_referee;
   }
-  uint16_t limit = referee->game_robot_state.shooter_barrel_heat_limit;
-  uint16_t heat = scfg->is_42mm_shooter
-                      ? referee->power_heat_data.shooter_42mm_barrel_heat
-                      : referee->power_heat_data.shooter_17mm_barrel_heat;
+  RefereeGameRobotState rstate = {0};
+  RefereePowerHeatData pheat = {0};
+  if (!RefereeGetRobotState(referee, &rstate) ||
+      !RefereeGetPowerHeat(referee, &pheat) ||
+      rstate.shooter_barrel_heat_limit == 0U)
+  {
+    return scfg->allow_fire_without_referee;
+  }
+  uint16_t limit = rstate.shooter_barrel_heat_limit;
+  uint16_t heat = scfg->is_42mm_shooter ? pheat.shooter_42mm_barrel_heat
+                                        : pheat.shooter_17mm_barrel_heat;
   return (uint32_t)heat + (uint32_t)scfg->heat_margin < (uint32_t)limit;
 }
 
@@ -1002,21 +1348,33 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   }
 
   RobotInputCommand input = {0};
-  bool clear_fault_req = false;
+  bool shoot_power_on = true;
+  uint32_t clear_seq = 0U;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
-  clear_fault_req = sys->latched_clear_fault;
+  shoot_power_on = sys->shoot_power_on;
+  clear_seq = sys->clear_fault_seq;
   sys->latched_single_fire = false;
   sys->latched_manual_unjam = false;
-  sys->latched_clear_fault = false;
   sys->input.fire_single_pulse = false;
   sys->input.manual_unjam_pulse = false;
   sys->input.clear_fault_pulse = false;
   BspExitCritical(primask);
 
+  bool clear_fault_req = (clear_seq != sys->shoot_clear_fault_seen_seq);
+  sys->shoot_clear_fault_seen_seq = clear_seq;
+
+  if (referee != NULL)
+  {
+    ReadRefereePowerPorts(referee, NULL, NULL, &shoot_power_on);
+    primask = BspEnterCritical();
+    sys->shoot_power_on = shoot_power_on;
+    BspExitCritical(primask);
+  }
+
   const AppShootControlConfig *scfg = &sys->tuning.shoot;
-  bool active = (input.master_mode != kRobotModeSafe) &&
+  bool active = (input.master_mode != kRobotModeSafe) && shoot_power_on &&
                 !PeripheralManagerIsEmergencyStopped();
 
   DjiMotor *fric_group[kAppFrictionCount] = {
@@ -1025,10 +1383,25 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   };
   uint8_t fric_tx[8] = {0};
 
+  DjiMotorSnapshot fric_snaps[kAppFrictionCount];
+  DmMotorSnapshot dial_snap = {0};
+  for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
+  {
+    memset(&fric_snaps[i], 0, sizeof(fric_snaps[i]));
+    (void)DjiMotorGetSnapshot(&sys->friction_motors[i], &fric_snaps[i]);
+  }
+  (void)DmMotorGetSnapshot(&sys->dial_motor, &dial_snap);
+
+  float dial_temp =
+      fmaxf(dial_snap.temperature_mos, dial_snap.temperature_rotor);
+  float fric_max_temp = fmaxf(fric_snaps[kAppFrictionLeft].temperature,
+                              fric_snaps[kAppFrictionRight].temperature);
+  sys->shoot_max_temp_c = fmaxf(fric_max_temp, dial_temp);
+
   // 1. 摩擦轮双机联锁与无减速箱 M3508 LADRC 闭环
   bool fric_healthy =
-      PeripheralIsReady(&sys->friction_motors[kAppFrictionLeft].guard) &&
-      PeripheralIsReady(&sys->friction_motors[kAppFrictionRight].guard);
+      StateIsReady(fric_snaps[kAppFrictionLeft].guard_state) &&
+      StateIsReady(fric_snaps[kAppFrictionRight].guard_state);
 
   bool fric_cmd_on = active && input.friction_enabled && fric_healthy;
   float fric_target_omega = 0.0f;
@@ -1051,14 +1424,23 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     {
       for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
       {
-        if (PeripheralIsReady(&sys->friction_motors[i].guard) &&
-            !PeripheralIsEnabled(&sys->friction_motors[i].guard))
+        if (StateIsReady(fric_snaps[i].guard_state) &&
+            !StateIsEnabled(fric_snaps[i].guard_state))
         {
           (void)DjiMotorEnable(&sys->friction_motors[i]);
         }
         float red = SafeRatio(sys->motor_map.shoot_friction[i].reduction_ratio);
         sys->friction_motors[i].state.given_omega = fric_target_omega * red;
         DjiMotorCurrentCalculate(&sys->friction_motors[i]);
+        float limit =
+            kDjiM3508MotorCurrentLimitA *
+            ComputeThermalDerateScale(fric_snaps[i].temperature,
+                                      scfg->friction_temp_warn_c,
+                                      scfg->friction_temp_max_c);
+        float clamped = MathClamp(sys->friction_motors[i].state.given_current,
+                                  -limit, limit);
+        sys->friction_motors[i].state.given_current = clamped;
+        DjiMotorTrackOutput(&sys->friction_motors[i], clamped);
       }
     }
     else
@@ -1068,17 +1450,17 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
       sys->friction_ramp.value = 0.0f;
     }
 
-    float left_omega = sys->friction_motors[kAppFrictionLeft].state.omega /
-                       SafeRatio(sys->motor_map.shoot_friction[kAppFrictionLeft]
-                                     .reduction_ratio);
+    float left_omega =
+        fric_snaps[kAppFrictionLeft].omega /
+        SafeRatio(
+            sys->motor_map.shoot_friction[kAppFrictionLeft].reduction_ratio);
     float right_omega =
-        sys->friction_motors[kAppFrictionRight].state.omega /
+        fric_snaps[kAppFrictionRight].omega /
         SafeRatio(
             sys->motor_map.shoot_friction[kAppFrictionRight].reduction_ratio);
 
     sys->friction_ready =
-        fric_cmd_on &&
-        (left_omega >= scfg->friction_min_fire_omega) &&
+        fric_cmd_on && (left_omega >= scfg->friction_min_fire_omega) &&
         (right_omega >= scfg->friction_min_fire_omega) &&
         (fabsf(left_omega - sys->shoot_cfg.friction_omega) <=
          scfg->friction_ready_tolerance) &&
@@ -1091,12 +1473,15 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   (void)SendCanFrame(&sys->bus, (void *)sys->motor_map.shoot_friction[0].hfdcan,
                      sys->motor_map.shoot_friction[0].tx_id, fric_tx);
 
-  // 2. 拨弹盘 DM4310 位置/速度串级控制、热量拦截与卡弹退弹
+  // 2. 拨弹盘 DM4310 位置/速度串级控制、单发窗口、热量拦截与卡弹重试上限
   float dial_ratio = SafeRatio(sys->motor_map.shoot_dial.reduction_ratio);
   float dial_angle =
-      (sys->dial_motor.state.angle - sys->motor_map.shoot_dial.zero_angle) /
-      dial_ratio;
-  float dial_omega = sys->dial_motor.state.omega / dial_ratio;
+      (dial_snap.angle - sys->motor_map.shoot_dial.zero_angle) / dial_ratio;
+  float dial_omega = dial_snap.omega / dial_ratio;
+  float dial_torque_limit =
+      scfg->dial_torque_max *
+      ComputeThermalDerateScale(dial_temp, scfg->dial_temp_warn_c,
+                                scfg->dial_temp_max_c);
 
   if (!active)
   {
@@ -1104,6 +1489,10 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     sys->dial_target_inited = false;
     sys->dial_state = kRobotDialIdle;
     sys->jam_timer_active = false;
+    sys->single_fire_pending = false;
+    sys->dial_shot_in_progress = false;
+    sys->jam_retry_count = 0U;
+    sys->dial_jam_locked = false;
     sys->dial_torque_cmd = 0.0f;
     sys->shoot_active = false;
 
@@ -1114,7 +1503,7 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   }
 
   float dial_torque = 0.0f;
-  if (PeripheralIsEnabled(&sys->dial_motor.guard))
+  if (StateIsEnabled(dial_snap.guard_state))
   {
     if (!sys->shoot_active || !sys->dial_target_inited)
     {
@@ -1122,6 +1511,8 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
       sys->dial_target_inited = true;
       sys->dial_state = kRobotDialIdle;
       sys->jam_timer_active = false;
+      sys->single_fire_pending = false;
+      sys->dial_shot_in_progress = false;
       ResetCascadePid(&sys->dial_pos_pid, &sys->dial_vel_pid);
     }
 
@@ -1136,6 +1527,22 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
       burst_period_ms = 1U;
     }
 
+    if (input.fire_single_pulse && !sys->dial_jam_locked)
+    {
+      sys->single_fire_pending = true;
+      sys->single_fire_request_ms = now_ms;
+    }
+    if (!input.friction_enabled)
+    {
+      sys->single_fire_pending = false;
+    }
+    else if (sys->single_fire_pending && scfg->single_fire_window_ms > 0U &&
+             (uint32_t)(now_ms - sys->single_fire_request_ms) >
+                 scfg->single_fire_window_ms)
+    {
+      sys->single_fire_pending = false;
+    }
+
     if (sys->dial_state == kRobotDialUnjamming)
     {
       if ((uint32_t)(now_ms - sys->unjam_start_ms) >= scfg->unjam_duration_ms)
@@ -1147,21 +1554,35 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     }
     else
     {
+      if (sys->dial_shot_in_progress &&
+          fabsf(sys->dial_target_angle - dial_angle) <=
+              0.5f * scfg->jam_angle_err_rad)
+      {
+        sys->dial_shot_in_progress = false;
+        sys->jam_retry_count = 0U;
+      }
+
       if (input.manual_unjam_pulse)
       {
+        sys->dial_jam_locked = false;
+        sys->jam_retry_count = 0U;
+        sys->single_fire_pending = false;
+        sys->dial_shot_in_progress = false;
         sys->dial_state = kRobotDialUnjamming;
         sys->unjam_start_ms = now_ms;
         sys->dial_target_angle = dial_angle - scfg->unjam_reverse_angle;
         sys->jam_timer_active = false;
       }
-      else
+      else if (!sys->dial_jam_locked)
       {
         if (sys->friction_ready && heat_ok && feed_step > 0.0f)
         {
-          if (input.fire_single_pulse)
+          if (sys->single_fire_pending)
           {
             sys->dial_target_angle += feed_step;
             sys->last_burst_shot_ms = now_ms;
+            sys->single_fire_pending = false;
+            sys->dial_shot_in_progress = true;
           }
           else if (input.fire_burst_hold &&
                    (uint32_t)(now_ms - sys->last_burst_shot_ms) >=
@@ -1171,10 +1592,15 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
           {
             sys->dial_target_angle += feed_step;
             sys->last_burst_shot_ms = now_ms;
+            sys->dial_shot_in_progress = true;
           }
         }
+        if (scfg->single_fire_window_ms == 0U)
+        {
+          sys->single_fire_pending = false;
+        }
 
-        // 卡弹检测：位置偏差大 + 转速停滞 + 出力高，持续超时则反转退弹
+        // 卡弹检测：位置偏差大 + 转速停滞 + 出力高，持续超时则退弹或达上限锁止
         bool jam_cond =
             (fabsf(sys->dial_target_angle - dial_angle) >
              scfg->jam_angle_err_rad) &&
@@ -1190,10 +1616,23 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
           }
           else if ((uint32_t)(now_ms - sys->jam_start_ms) >= scfg->jam_detect_ms)
           {
-            sys->dial_state = kRobotDialUnjamming;
-            sys->unjam_start_ms = now_ms;
-            sys->dial_target_angle = dial_angle - scfg->unjam_reverse_angle;
+            sys->jam_retry_count++;
+            sys->dial_shot_in_progress = false;
+            sys->single_fire_pending = false;
             sys->jam_timer_active = false;
+            if (scfg->jam_max_retries > 0U &&
+                sys->jam_retry_count >= scfg->jam_max_retries)
+            {
+              sys->dial_jam_locked = true;
+              sys->dial_state = kRobotDialIdle;
+              sys->dial_target_angle = dial_angle;
+            }
+            else
+            {
+              sys->dial_state = kRobotDialUnjamming;
+              sys->unjam_start_ms = now_ms;
+              sys->dial_target_angle = dial_angle - scfg->unjam_reverse_angle;
+            }
           }
         }
         else
@@ -1201,17 +1640,25 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
           sys->jam_timer_active = false;
         }
       }
+      else
+      {
+        sys->single_fire_pending = false;
+        sys->jam_timer_active = false;
+        sys->dial_target_angle = dial_angle;
+      }
     }
 
     dial_torque = ComputeCascadeTorque(
         &sys->dial_pos_pid, &sys->dial_vel_pid, sys->dial_target_angle,
-        dial_angle, dial_omega, 0.0f, 0.0f, scfg->dial_torque_max);
+        dial_angle, dial_omega, 0.0f, 0.0f, dial_torque_limit);
   }
   else
   {
     ResetCascadePid(&sys->dial_pos_pid, &sys->dial_vel_pid);
     sys->dial_target_inited = false;
     sys->jam_timer_active = false;
+    sys->single_fire_pending = false;
+    sys->dial_shot_in_progress = false;
   }
 
   sys->dial_torque_cmd = dial_torque;

@@ -14,6 +14,7 @@
 #include "alg_motion.h"
 #include "alg_pid.h"
 #include "alg_power.h"
+#include "alg_quaternion.h"
 #include "app_config.h"
 #include "dev_dji_motor.h"
 #include "dev_dm_motor.h"
@@ -64,14 +65,15 @@ typedef struct
   bool clear_fault_pulse;        // 故障自愈清除脉冲
 } RobotInputCommand;
 
-// 底盘板载 BMI088 姿态快照（供云台 Yaw 跨线程世界系前馈/补偿）
+// 底盘板载 BMI088 姿态快照（供云台 Yaw 跨线程世界系前馈/补偿及三维重力投影）
 typedef struct
 {
-  bool valid;                 // IMU 在线且数据有效
+  bool valid;                   // IMU 在线且数据有效
+  Quaternion chassis_quat;      // 世界系←底盘系单位四元数
   float chassis_yaw_continuous; // 底盘连续 Yaw 角（rad）
-  float chassis_yaw_rate;     // 底盘 Z 轴角速度（rad/s，已去零偏）
-  float chassis_roll;         // 底盘横滚角（rad）
-  float chassis_pitch;        // 底盘俯仰角（rad）
+  float chassis_yaw_rate;       // 底盘 Z 轴角速度（rad/s，世界欧拉角速率）
+  float chassis_roll;           // 底盘横滚角（rad）
+  float chassis_pitch;          // 底盘俯仰角（rad）
 } RobotImuSnapshot;
 
 // 达妙 DM4310 帧发送节奏追踪器（防 1kHz 刷屏使能/失能/清错帧）
@@ -118,15 +120,20 @@ typedef struct
   uint8_t prev_key_f;
   uint8_t prev_key_r;
   uint8_t prev_mouse_l;
+  uint32_t prev_dt7_frame_count; // 上次解析时的 DBUS 有效帧计数（防重复帧漂移）
+  bool has_dt7_frame_count;      // 帧计数初始化标志
+  bool prev_wheel_clear_active;  // SW1下位拨轮清错边沿状态
   bool fire_armed;              // 上电/切模式时防 SW1 处于上位误发射
   bool fire_hold_timing;        // 长按连发计时激活标志
   uint32_t fire_hold_start_ms;  // 扳机按下起始时间戳（ms）
   RobotChassisMode kb_chassis_mode;
   bool kb_friction_on;
-  uint32_t pending_pulses_seq;  // 边沿脉冲写入与消费同步状态
+  uint32_t pending_pulses_seq;        // 边沿脉冲写入与消费同步状态
   bool latched_single_fire;
   bool latched_manual_unjam;
-  bool latched_clear_fault;
+  uint32_t clear_fault_seq;           // 清错事件单调递增序号（多消费者广播）
+  uint32_t gimbal_clear_fault_seen_seq;
+  uint32_t shoot_clear_fault_seen_seq;
 
   // 4. 跨任务共享快照（通过临界区读写保护）
   RobotInputCommand input;
@@ -136,16 +143,20 @@ typedef struct
   bool imu_yaw_inited;
   float yaw_rel_angle; // 云台相对底盘 Yaw 角（rad，由编码器换算）
   bool yaw_rel_valid;  // Yaw 电机连续角是否已初始化
+  bool chassis_power_on; // 裁判系统 0x0201 底盘 24V 供电状态
+  bool gimbal_power_on;  // 裁判系统 0x0201 云台 24V 供电状态
+  bool shoot_power_on;   // 裁判系统 0x0201 发射 24V 供电状态
 
   // 5. 底盘控制状态
   Chassis kinetics;
   PidObject follow_pid;
-  MotionRamp ramp_vx;
-  MotionRamp ramp_vy;
+  float ramp_vx_gimbal; // 云台系二维速度斜坡状态 vx（m/s）
+  float ramp_vy_gimbal; // 云台系二维速度斜坡状态 vy（m/s）
   MotionRamp ramp_omega;
   PowerBudgetController power_budget;
   float last_power_budget_w;
   float last_allocated_currents[kAppWheelCount];
+  float chassis_max_temp_c;
   bool chassis_active;
 
   // 6. 云台控制状态
@@ -157,8 +168,10 @@ typedef struct
   GimbalFeedforward pitch_ff;
   float yaw_target;
   float pitch_target;
+  float pitch_world_angle; // 经底盘 IMU 四元数投影的世界系枪管俯仰角（rad）
   float yaw_torque_cmd;
   float pitch_torque_cmd;
+  float gimbal_max_temp_c;
   bool yaw_using_imu;
   bool gimbal_active;
   bool gimbal_targets_inited;
@@ -171,11 +184,17 @@ typedef struct
   float dial_target_angle;
   float dial_torque_cmd;
   bool dial_target_inited;
+  bool single_fire_pending;        // 单发请求挂起标志（在有效期窗口内等待就绪）
+  uint32_t single_fire_request_ms; // 单发请求时间戳（ms）
+  bool dial_shot_in_progress;      // 当前正在完成一次拨弹步进
+  uint8_t jam_retry_count;         // 连续自动退弹次数
+  bool dial_jam_locked;            // 达重试上限后的卡弹锁止标志（手动 R 解除）
   uint32_t last_burst_shot_ms;
   RobotDialState dial_state;
   bool jam_timer_active;
   uint32_t jam_start_ms;
   uint32_t unjam_start_ms;
+  float shoot_max_temp_c;
   bool shoot_active;
 } RobotSystem;
 

@@ -142,7 +142,10 @@ typedef struct
   float omega_rise_rate;               // 旋转角加速斜坡上限（rad/s^2）
   float omega_fall_rate;               // 旋转角减速斜坡上限（rad/s^2）
   float spin_omega;                    // 小陀螺角速度目标（rad/s）
+  float spin_phase_lead_s;             // 小陀螺速度旋转相位超前时间常数（s）
   float max_wheel_rotor_omega;         // 单轮转子角速度限幅（rad/s）
+  float motor_temp_warn_c;             // 底盘电机开始线性降额温度（℃）
+  float motor_temp_max_c;              // 底盘电机热保护截断温度（℃）
   PowerMotorModel motor_power_model;   // M3508 转子侧四参数功率模型
   PowerBudgetConfig power_budget;      // 裁判缓冲能量预算配置
   float fallback_power_limit;          // 裁判系统离线时底盘兜底功率上限（W）
@@ -162,7 +165,10 @@ typedef struct
   PidConfig pitch_vel_pid;          // Pitch 速度内环 PID（rad/s -> Nm）
   GimbalFeedforwardConfig pitch_ff; // Pitch 双级前馈配置（含重力补偿）
   float pitch_torque_max;           // Pitch MIT 输出力矩限幅（Nm）
+  bool use_imu_pitch_gravity_comp;  // 是否启用底盘 IMU 三维四元数投影补偿 Pitch 重力前馈
 
+  float dm_temp_warn_c;               // 达妙电机开始线性降额温度（℃）
+  float dm_temp_max_c;                // 达妙电机热保护截断温度（℃）
   uint32_t dm_probe_period_ms;        // DM4310 离线/未初始化探测周期（ms）
   uint32_t dm_enable_retry_ms;        // DM4310 使能重试周期（ms）
   uint32_t dm_clear_err_retry_ms;     // DM4310 清错重试周期（ms）
@@ -188,6 +194,12 @@ typedef struct
   uint32_t jam_detect_ms;    // 卡弹持续确认时长（ms）
   float unjam_reverse_angle; // 卡弹退弹回转角度（rad）
   uint32_t unjam_duration_ms;// 退弹动作持续时长（ms）
+  uint32_t single_fire_window_ms; // 单发请求挂起有效期（ms）
+  uint8_t jam_max_retries;        // 连续自动退弹最大重试次数（超限锁止待手动 R 解除）
+  float friction_temp_warn_c;     // 摩擦轮开始线性降额温度（℃）
+  float friction_temp_max_c;      // 摩擦轮热保护截断温度（℃）
+  float dial_temp_warn_c;         // 拨弹盘开始线性降额温度（℃）
+  float dial_temp_max_c;          // 拨弹盘热保护截断温度（℃）
 
   bool is_42mm_shooter;           // false: 17mm 热量口; true: 42mm 热量口
   uint16_t heat_margin;           // 发弹前预留热量裕量
@@ -212,6 +224,19 @@ typedef struct
   int16_t wheel_spin_threshold;// 遥控器拨轮触发小陀螺阈值
 } AppInputConfig;
 
+// IMU 杆臂补偿、安装修正与热管理配置
+typedef struct
+{
+  float lever_arm[3];                // 机体系 IMU 指向质心的杆臂向量（m），全零关闭
+  float lever_arm_diff_lpf;          // 杆臂角加速度微分低通时间常数（s）
+  bool use_install_matrix;           // 是否启用自定义 3×3 安装修正矩阵
+  float install_matrix[9];           // 传感器到机体系安装修正矩阵（行优先）
+  uint16_t temp_read_divider;        // 温度读取降频系数（默认 50 -> 20 Hz）
+  uint32_t heater_warmup_timeout_ms; // 恒温预热等待上限（ms，0=非阻塞后台加热）
+  float heater_warmup_tolerance_c;   // 恒温就绪容差（℃）
+  bool enable_zupt;                  // 是否启用 ESKF 保守静止 ZUPT 零偏修正
+} AppImuConfig;
+
 // 整车控制调参总配置
 typedef struct
 {
@@ -219,6 +244,7 @@ typedef struct
   AppGimbalControlConfig gimbal;
   AppShootControlConfig shoot;
   AppInputConfig input;
+  AppImuConfig imu;
 } AppRobotTuningConfig;
 
 extern const AppRobotConfig g_app_robot_config;

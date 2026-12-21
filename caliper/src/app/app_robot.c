@@ -6,6 +6,7 @@
 #include "app_task.h"
 
 #include <stddef.h>
+#include <string.h>
 
 #include "app_config.h"
 #include "app_referee.h"
@@ -18,8 +19,12 @@
 #include "dev_peripheral.h"
 #include "stm32h7xx_hal.h"
 
-// 整车控制主状态静态驻留 BSS，严禁放置于任务栈
+// 整车控制主状态驻留 0 等待周期 DTCMRAM，严禁放置于任务栈
+#if defined(__arm__) || defined(__thumb__)
+static RobotSystem g_robot __attribute__((section(".dtcmram")));
+#else
 static RobotSystem g_robot;
+#endif
 
 static bool RobotHalCanSend(void *bus, uint32_t std_id, const uint8_t data[8])
 {
@@ -127,6 +132,19 @@ uint32_t GimbalTaskInit(void)
   imu_cfg.calibration_sample_count = 400U;
   imu_cfg.calibration_sample_delay_ms = 1U;
   imu_cfg.is_init_euler_from_accel_enabled = true;
+
+  memcpy(imu_cfg.lever_arm, g_app_tuning_config.imu.lever_arm,
+         sizeof(imu_cfg.lever_arm));
+  imu_cfg.lever_arm_diff_lpf = g_app_tuning_config.imu.lever_arm_diff_lpf;
+  imu_cfg.install_matrix = g_app_tuning_config.imu.use_install_matrix
+                               ? g_app_tuning_config.imu.install_matrix
+                               : NULL;
+  imu_cfg.temp_read_divider = g_app_tuning_config.imu.temp_read_divider;
+  imu_cfg.heater_warmup_timeout_ms =
+      g_app_tuning_config.imu.heater_warmup_timeout_ms;
+  imu_cfg.heater_warmup_tolerance_c =
+      g_app_tuning_config.imu.heater_warmup_tolerance_c;
+  imu_cfg.is_zupt_enabled = g_app_tuning_config.imu.enable_zupt;
 
   // 若 BMI088 初始化失败，触发非关键故障态；Yaw 将自动回退编码器模式运行
   (void)Bmi088ImuInit(&g_bmi088, &hspi2, &imu_cfg);
