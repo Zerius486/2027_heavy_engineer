@@ -10,6 +10,7 @@
 #include <stddef.h>
 
 #include "alg_conversion.h"
+#include "app_debug.h"
 #include "app_protocol.h"
 #include "app_referee.h"
 #include "board_config.h"
@@ -37,7 +38,7 @@ const AppTaskConfig g_app_task_config = {
 
 const AppCommunicationConfig g_app_communication_config = {
     .remote_huart = &huart5,      // DT7 DBUS (100 kbps 8E2)
-    .host_huart = NULL,
+    .host_huart = &huart7,        // seria 调试遥测与在线调参串口 (921600 bps)
     .vision_huart = &huart10,     // 预留自瞄串口
     .referee_rx_huart = &huart1,  // 裁判系统接收 (115200 bps)
     .referee_tx_huart = &huart1,  // 裁判系统发送 (115200 bps)
@@ -418,4 +419,6 @@ void AppConfigInit(void)
   }
 
   RobotAppHardwareInit();
+  (void)DebugProtocolInit(g_app_communication_config.host_huart,
+                          &g_app_tuning_config);
 }

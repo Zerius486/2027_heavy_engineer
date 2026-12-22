@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "app_debug.h"
 #include "app_referee.h"
 #include "app_robot_ctrl.h"
 #include "board_config.h"
@@ -186,7 +187,10 @@ void GimbalTaskLoop(void)
   }
   RobotCtrlUpdateImuSnapshot(&g_robot, &g_bmi088);
   RobotCtrlParseInput(&g_robot, &g_dt7_object, dt, now_ms);
+  (void)DebugProtocolProcessRx(&g_robot);
   RobotCtrlStepGimbal(&g_robot, dt, now_ms);
+  (void)DebugProtocolStepTx(&g_robot, &g_bmi088, &g_dt7_object, &g_referee,
+                            now_ms);
 }
 
 /**
