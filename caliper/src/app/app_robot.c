@@ -80,7 +80,6 @@ void RobotAppHardwareInit(void)
  */
 uint32_t ManagerTaskInit(void)
 {
-  PeripheralManagerInit();
   (void)BspIwdgInit(500U);
   return g_app_task_config.manager_period_ms;
 }
@@ -113,12 +112,17 @@ uint32_t GimbalTaskInit(void)
   imu_cfg.cs_pins.gyro_cs_port = BMI088_GYRO_CS_GPIO_Port;
   imu_cfg.cs_pins.gyro_cs_pin = BMI088_GYRO_CS_Pin;
 
+  uint16_t temp_divider = (g_app_tuning_config.imu.temp_read_divider > 0U)
+                              ? g_app_tuning_config.imu.temp_read_divider
+                              : 50U;
+  float heater_dt = dt * (float)temp_divider;
+
   PidConfig heater_pid_cfg = {
       .kp = 0.20f,
       .ki = 0.02f,
       .kd = 0.0f,
-      .sampling_time = dt,
-      .inv_dt = (dt > 0.0f) ? (1.0f / dt) : 1000.0f,
+      .sampling_time = heater_dt,
+      .inv_dt = (heater_dt > 0.0f) ? (1.0f / heater_dt) : 20.0f,
       .is_antiwindup_enabled = true,
       .output_max = 0.90f,
       .integral_max = 20.0f,
@@ -146,8 +150,23 @@ uint32_t GimbalTaskInit(void)
       g_app_tuning_config.imu.heater_warmup_tolerance_c;
   imu_cfg.is_zupt_enabled = g_app_tuning_config.imu.enable_zupt;
 
-  // 若 BMI088 初始化失败，触发非关键故障态；Yaw 将自动回退编码器模式运行
-  (void)Bmi088ImuInit(&g_bmi088, &hspi2, &imu_cfg);
+  // 若开机标定因轻微晃动失败，使用 HAL_Delay 退避重试（避免 osDelay 让渡给低优先级 Manager 启动 IWDG）
+  const uint8_t kMaxImuInitAttempts = 3U;
+  Bmi088Status imu_status = kBmi088NoSensor;
+  for (uint8_t attempt = 0U; attempt < kMaxImuInitAttempts; ++attempt)
+  {
+    imu_status = Bmi088ImuInit(&g_bmi088, &hspi2, &imu_cfg);
+    if (imu_status != kBmi088CalibrateMotionError)
+    {
+      break;
+    }
+    if ((attempt + 1U) < kMaxImuInitAttempts)
+    {
+      BspIwdgFeed();
+      HAL_Delay(150U);
+    }
+  }
+  (void)imu_status;
   (void)PeripheralManagerRegister(&g_bmi088.guard, false);
 
   return g_app_task_config.gimbal_period_ms;
@@ -161,7 +180,7 @@ void GimbalTaskLoop(void)
   float dt = AppTaskGetCurrentPeriodSec();
   uint32_t now_ms = HAL_GetTick();
 
-  if (g_bmi088.is_inited)
+  if (g_bmi088.is_inited && !PeripheralIsFault(&g_bmi088.guard))
   {
     (void)Bmi088ImuUpdate(&g_bmi088);
   }

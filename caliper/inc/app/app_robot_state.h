@@ -15,6 +15,7 @@
 #include "alg_pid.h"
 #include "alg_power.h"
 #include "alg_quaternion.h"
+#include "alg_td_nl.h"
 #include "app_config.h"
 #include "dev_dji_motor.h"
 #include "dev_dm_motor.h"
@@ -166,6 +167,8 @@ typedef struct
   PidObject pitch_vel_pid;
   GimbalFeedforward yaw_ff;
   GimbalFeedforward pitch_ff;
+  TdNlObject yaw_td;
+  TdNlObject pitch_td;
   float yaw_target;
   float pitch_target;
   float pitch_world_angle; // 经底盘 IMU 四元数投影的世界系枪管俯仰角（rad）
@@ -178,6 +181,7 @@ typedef struct
 
   // 7. 发射控制状态
   MotionRamp friction_ramp;
+  float prev_friction_target_omega;
   bool friction_ready;
   PidObject dial_pos_pid;
   PidObject dial_vel_pid;

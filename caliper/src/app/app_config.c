@@ -259,6 +259,8 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .output_ff_limit = 3.0f,
                     .lpf_cutoff_hz = 50.0f,
                 },
+            .yaw_td_r = 150.0f,
+            .yaw_td_h = 0.015f,
             .yaw_torque_max = 6.0f,
             .use_imu_yaw_comp = true,
             .pitch_pos_pid =
@@ -299,6 +301,8 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .output_ff_limit = 4.0f,
                     .lpf_cutoff_hz = 50.0f,
                 },
+            .pitch_td_r = 120.0f,
+            .pitch_td_h = 0.015f,
             .pitch_torque_max = 6.0f,
             .use_imu_pitch_gravity_comp = true,
             .dm_temp_warn_c = 70.0f,

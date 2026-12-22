@@ -243,6 +243,16 @@ static void ResetCascadePid(PidObject *pos_pid, PidObject *vel_pid)
   PidReset(vel_pid);
 }
 
+static void ResetTdNlState(TdNlObject *td, float pos)
+{
+  if (td == NULL)
+  {
+    return;
+  }
+  td->x1 = isfinite(pos) ? pos : 0.0f;
+  td->x2 = 0.0f;
+}
+
 static float ComputeCascadeTorque(PidObject *pos_pid, PidObject *vel_pid,
                                   float pos_target, float pos_feedback,
                                   float vel_feedback, float omega_ff,
@@ -479,6 +489,10 @@ bool RobotCtrlInit(RobotSystem *sys, const AppChassisConfig *chassis_cfg,
 
   GimbalFeedforwardInit(&sys->yaw_ff, &sys->tuning.gimbal.yaw_ff);
   GimbalFeedforwardInit(&sys->pitch_ff, &sys->tuning.gimbal.pitch_ff);
+  TdNlInit(&sys->yaw_td, sys->tuning.gimbal.yaw_td_r,
+           sys->tuning.gimbal.yaw_td_h);
+  TdNlInit(&sys->pitch_td, sys->tuning.gimbal.pitch_td_r,
+           sys->tuning.gimbal.pitch_td_h);
 
   sys->initialized = true;
   return true;
@@ -988,6 +1002,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
     GimbalFeedforwardReset(&sys->yaw_ff);
     GimbalFeedforwardReset(&sys->pitch_ff);
+    ResetTdNlState(&sys->yaw_td, yaw_fb);
+    ResetTdNlState(&sys->pitch_td, pitch_rel);
     sys->gimbal_active = false;
     sys->gimbal_targets_inited = false;
     sys->yaw_using_imu = use_imu;
@@ -1015,6 +1031,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     }
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
+    ResetTdNlState(&sys->yaw_td, sys->yaw_target);
+    ResetTdNlState(&sys->pitch_td, sys->pitch_target);
     sys->gimbal_targets_inited = true;
     sys->yaw_using_imu = use_imu;
   }
@@ -1022,8 +1040,12 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   {
     sys->yaw_target = yaw_fb;
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
+    ResetTdNlState(&sys->yaw_td, sys->yaw_target);
     sys->yaw_using_imu = use_imu;
   }
+
+  float prev_yaw_target = sys->yaw_target;
+  float prev_pitch_target = sys->pitch_target;
 
   if (isfinite(input.yaw_delta))
   {
@@ -1044,9 +1066,33 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
                                   sys->gimbal_cfg.pitch_max);
   }
 
-  float yaw_ref_omega = isfinite(input.yaw_delta) ? (input.yaw_delta / dt) : 0.0f;
-  float pitch_ref_omega =
-      isfinite(input.pitch_delta) ? (input.pitch_delta / dt) : 0.0f;
+  float yaw_pos_ref = sys->yaw_target;
+  float yaw_ref_omega = (sys->yaw_target - prev_yaw_target) / dt;
+  if (sys->yaw_td.r > 0.0f && sys->yaw_td.h > 0.0f)
+  {
+    TdNlUpdate(&sys->yaw_td, sys->yaw_target, dt);
+    yaw_pos_ref = sys->yaw_td.x1;
+    yaw_ref_omega = sys->yaw_td.x2;
+  }
+  if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+  {
+    yaw_pos_ref = MathClamp(yaw_pos_ref, sys->gimbal_cfg.yaw_min,
+                            sys->gimbal_cfg.yaw_max);
+  }
+
+  float pitch_pos_ref = sys->pitch_target;
+  float pitch_ref_omega = (sys->pitch_target - prev_pitch_target) / dt;
+  if (sys->pitch_td.r > 0.0f && sys->pitch_td.h > 0.0f)
+  {
+    TdNlUpdate(&sys->pitch_td, sys->pitch_target, dt);
+    pitch_pos_ref = sys->pitch_td.x1;
+    pitch_ref_omega = sys->pitch_td.x2;
+  }
+  if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+  {
+    pitch_pos_ref = MathClamp(pitch_pos_ref, sys->gimbal_cfg.pitch_min,
+                              sys->gimbal_cfg.pitch_max);
+  }
 
   GimbalFeedforwardOutput yaw_ff_out = GimbalFeedforwardCalculate(
       &sys->yaw_ff, yaw_ref_omega, 0.0f, yaw_rel, dt);
@@ -1057,32 +1103,36 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   if (StateIsEnabled(yaw_snap.guard_state))
   {
     yaw_torque = ComputeCascadeTorque(
-        &sys->yaw_pos_pid, &sys->yaw_vel_pid, sys->yaw_target, yaw_fb,
+        &sys->yaw_pos_pid, &sys->yaw_vel_pid, yaw_pos_ref, yaw_fb,
         yaw_omega_fb, yaw_ff_out.omega_ff, yaw_ff_out.output_ff,
         yaw_torque_limit);
   }
   else
   {
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
+    GimbalFeedforwardReset(&sys->yaw_ff);
     sys->yaw_target = yaw_fb;
+    ResetTdNlState(&sys->yaw_td, sys->yaw_target);
   }
 
   float pitch_torque = 0.0f;
   if (StateIsEnabled(pitch_snap.guard_state))
   {
     pitch_torque = ComputeCascadeTorque(
-        &sys->pitch_pos_pid, &sys->pitch_vel_pid, sys->pitch_target, pitch_rel,
+        &sys->pitch_pos_pid, &sys->pitch_vel_pid, pitch_pos_ref, pitch_rel,
         pitch_rel_omega, pitch_ff_out.omega_ff, pitch_ff_out.output_ff,
         pitch_torque_limit);
   }
   else
   {
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
+    GimbalFeedforwardReset(&sys->pitch_ff);
     sys->pitch_target =
         (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
             ? MathClamp(pitch_rel, sys->gimbal_cfg.pitch_min,
                         sys->gimbal_cfg.pitch_max)
             : pitch_rel;
+    ResetTdNlState(&sys->pitch_td, sys->pitch_target);
   }
 
   sys->yaw_torque_cmd = yaw_torque;
@@ -1161,8 +1211,9 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   const AppChassisControlConfig *ccfg = &sys->tuning.chassis;
 
   DjiMotorSnapshot wheel_snaps[kAppWheelCount];
+  bool wheel_enabled[kAppWheelCount] = {false};
   float max_wheel_temp = 0.0f;
-  // 1. 采集原子快照并请求使能就绪的 M3508
+  // 1. 采集原子快照并请求使能就绪的 M3508（同步记录使能后状态防首拍误判离线）
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
     memset(&wheel_snaps[i], 0, sizeof(wheel_snaps[i]));
@@ -1171,11 +1222,12 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     {
       max_wheel_temp = wheel_snaps[i].temperature;
     }
-    if (StateIsReady(wheel_snaps[i].guard_state) &&
-        !StateIsEnabled(wheel_snaps[i].guard_state))
+    bool is_enabled = StateIsEnabled(wheel_snaps[i].guard_state);
+    if (StateIsReady(wheel_snaps[i].guard_state) && !is_enabled)
     {
-      (void)DjiMotorEnable(&sys->chassis_motors[i]);
+      is_enabled = DjiMotorEnable(&sys->chassis_motors[i]);
     }
+    wheel_enabled[i] = is_enabled;
   }
   sys->chassis_max_temp_c = max_wheel_temp;
 
@@ -1260,17 +1312,31 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   PowerMotorModel models[kAppWheelCount];
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
-    float scale = ComputeThermalDerateScale(wheel_snaps[i].temperature,
-                                            ccfg->motor_temp_warn_c,
-                                            ccfg->motor_temp_max_c);
-    max_wheel_cur[i] = kDjiM3508MotorCurrentLimitA * scale;
-    sys->chassis_motors[i].state.given_omega = desired_rotor_omega[i];
-    DjiMotorCurrentCalculate(&sys->chassis_motors[i]);
-    desired_currents[i] =
-        MathClamp(sys->chassis_motors[i].state.given_current,
-                  -max_wheel_cur[i], max_wheel_cur[i]);
-    measured_omegas[i] = wheel_snaps[i].omega;
-    models[i] = ccfg->motor_power_model;
+    if (wheel_enabled[i])
+    {
+      float scale = ComputeThermalDerateScale(wheel_snaps[i].temperature,
+                                              ccfg->motor_temp_warn_c,
+                                              ccfg->motor_temp_max_c);
+      max_wheel_cur[i] = kDjiM3508MotorCurrentLimitA * scale;
+      sys->chassis_motors[i].state.given_omega = desired_rotor_omega[i];
+      DjiMotorCurrentCalculateWithFeedback(&sys->chassis_motors[i],
+                                           wheel_snaps[i].continuous_angle,
+                                           wheel_snaps[i].omega);
+      desired_currents[i] =
+          MathClamp(sys->chassis_motors[i].state.given_current,
+                    -max_wheel_cur[i], max_wheel_cur[i]);
+      measured_omegas[i] = wheel_snaps[i].omega;
+      models[i] = ccfg->motor_power_model;
+    }
+    else
+    {
+      max_wheel_cur[i] = 0.0f;
+      sys->chassis_motors[i].state.given_omega = 0.0f;
+      sys->chassis_motors[i].state.given_current = 0.0f;
+      desired_currents[i] = 0.0f;
+      measured_omegas[i] = 0.0f;
+      memset(&models[i], 0, sizeof(models[i]));
+    }
   }
 
   // 6. 裁判系统缓冲能量功率预算与等比例缩放分配（保留麦轮合外力方向）
@@ -1409,17 +1475,27 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
 
   if (!active || !fric_healthy)
   {
-    DjiMotorDisable(&sys->friction_motors[kAppFrictionLeft]);
-    DjiMotorDisable(&sys->friction_motors[kAppFrictionRight]);
+    for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
+    {
+      DjiMotorDisable(&sys->friction_motors[i]);
+      DjiMotorSetLadrcFeedforward(&sys->friction_motors[i], 0.0f, 0.0f, 0.0f);
+    }
     sys->friction_ramp.value = 0.0f;
+    sys->prev_friction_target_omega = 0.0f;
     sys->friction_ready = false;
   }
   else
   {
+    float prev_fric_omega = sys->prev_friction_target_omega;
     float target = fric_cmd_on ? sys->shoot_cfg.friction_omega : 0.0f;
     fric_target_omega = MotionRampUpdate(
         &sys->friction_ramp, target, scfg->friction_ramp_rise_rate,
         scfg->friction_ramp_fall_rate, dt);
+    sys->prev_friction_target_omega = fric_target_omega;
+    float fric_ref_accel =
+        (dt > 0.0f && isfinite(dt))
+            ? ((fric_target_omega - prev_fric_omega) / dt)
+            : 0.0f;
 
     if (fric_cmd_on || fabsf(fric_target_omega) > 5.0f)
     {
@@ -1431,8 +1507,12 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
           (void)DjiMotorEnable(&sys->friction_motors[i]);
         }
         float red = SafeRatio(sys->motor_map.shoot_friction[i].reduction_ratio);
+        DjiMotorSetLadrcFeedforward(&sys->friction_motors[i], 0.0f,
+                                    fric_ref_accel * red, 0.0f);
         sys->friction_motors[i].state.given_omega = fric_target_omega * red;
-        DjiMotorCurrentCalculate(&sys->friction_motors[i]);
+        DjiMotorCurrentCalculateWithFeedback(&sys->friction_motors[i],
+                                             fric_snaps[i].continuous_angle,
+                                             fric_snaps[i].omega);
         float limit =
             kDjiM3508MotorCurrentLimitA *
             ComputeThermalDerateScale(fric_snaps[i].temperature,
@@ -1446,9 +1526,13 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     }
     else
     {
-      DjiMotorDisable(&sys->friction_motors[kAppFrictionLeft]);
-      DjiMotorDisable(&sys->friction_motors[kAppFrictionRight]);
+      for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
+      {
+        DjiMotorDisable(&sys->friction_motors[i]);
+        DjiMotorSetLadrcFeedforward(&sys->friction_motors[i], 0.0f, 0.0f, 0.0f);
+      }
       sys->friction_ramp.value = 0.0f;
+      sys->prev_friction_target_omega = 0.0f;
     }
 
     float left_omega =

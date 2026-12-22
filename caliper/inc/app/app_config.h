@@ -158,12 +158,16 @@ typedef struct
   PidConfig yaw_pos_pid;          // Yaw 位置外环 PID（rad -> rad/s）
   PidConfig yaw_vel_pid;          // Yaw 速度内环 PID（rad/s -> Nm）
   GimbalFeedforwardConfig yaw_ff; // Yaw 双级前馈配置
+  float yaw_td_r;                 // Yaw 目标跟踪微分器加速度上限（rad/s^2，<=0 关闭）
+  float yaw_td_h;                 // Yaw 目标跟踪微分器滤波时间（s，<=0 关闭）
   float yaw_torque_max;           // Yaw MIT 输出力矩限幅（Nm）
   bool use_imu_yaw_comp;          // 是否启用底盘 IMU 世界系 Yaw 补偿
 
   PidConfig pitch_pos_pid;          // Pitch 位置外环 PID（rad -> rad/s）
   PidConfig pitch_vel_pid;          // Pitch 速度内环 PID（rad/s -> Nm）
   GimbalFeedforwardConfig pitch_ff; // Pitch 双级前馈配置（含重力补偿）
+  float pitch_td_r;                 // Pitch 目标跟踪微分器加速度上限（rad/s^2，<=0 关闭）
+  float pitch_td_h;                 // Pitch 目标跟踪微分器滤波时间（s，<=0 关闭）
   float pitch_torque_max;           // Pitch MIT 输出力矩限幅（Nm）
   bool use_imu_pitch_gravity_comp;  // 是否启用底盘 IMU 三维四元数投影补偿 Pitch 重力前馈
 

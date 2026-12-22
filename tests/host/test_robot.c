@@ -301,6 +301,8 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .omega_ff_limit = 15.0f,
       .lpf_cutoff_hz = 0.0f,
   };
+  tuning->gimbal.yaw_td_r = 150.0f;
+  tuning->gimbal.yaw_td_h = 0.015f;
   tuning->gimbal.yaw_torque_max = 6.0f;
   tuning->gimbal.use_imu_yaw_comp = true;
 
@@ -332,6 +334,8 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .omega_ff_limit = 12.0f,
       .output_ff_limit = 4.0f,
   };
+  tuning->gimbal.pitch_td_r = 120.0f;
+  tuning->gimbal.pitch_td_h = 0.015f;
   tuning->gimbal.pitch_torque_max = 6.0f;
   tuning->gimbal.use_imu_pitch_gravity_comp = true;
   tuning->gimbal.dm_temp_warn_c = 70.0f;
@@ -1181,6 +1185,8 @@ static void TestSingleShotWindowJamCapAndThermalDerating(void)
   HostAdvanceTick(2U);
   FeedDt7(0, 660, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
   g_test_robot.pitch_target = 0.50f;
+  g_test_robot.pitch_td.x1 = 0.50f;
+  g_test_robot.pitch_td.x2 = 0.0f;
   RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.4f, HAL_GetTick());
   RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
   float expected_cap = 6.0f * ((85.0f - 77.0f) / (85.0f - 70.0f));
@@ -1273,6 +1279,242 @@ static void TestRefereePowerPortGating(void)
   assert(NearF(g_test_robot.dial_target_angle, 0.50f, 1e-3f));
 }
 
+static void TestGimbalTdSmoothingAndSoftLimitFf(void)
+{
+  SetupRobot();
+  HostSetTick(100U);
+
+  /* Enable gimbal in KeyMouse mode */
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+
+  /* 1. 70 Hz mouse input (mouse_x=100 every 14ms with sens=0.001 => avg -7.14 rad/s) */
+  float max_abs_x2 = 0.0f;
+  for (int t = 0; t < 200; ++t)
+  {
+    HostAdvanceTick(1U);
+    if ((t % 14) == 0)
+    {
+      FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 100, 0, 0, 0, 0U);
+    }
+    else if ((t % 10) == 0)
+    {
+      /* Keep DT7 alive between 70 Hz mouse updates with zero mouse delta */
+      FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, 0U);
+    }
+    FeedAllMotorsNormal(0.0f, g_test_robot.yaw_td.x1, 0.0f, 0.0f, 0.0f, 0.0f);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    if (fabsf(g_test_robot.yaw_td.x2) > max_abs_x2)
+    {
+      max_abs_x2 = fabsf(g_test_robot.yaw_td.x2);
+    }
+  }
+  /* Without TD, 1-ms differentiation spikes to -100 rad/s and clips at 15 rad/s;
+     with TD, yaw_td.x2 smoothly tracks ~ -7.14 rad/s without clipping spikes. */
+  assert(g_test_robot.yaw_td.x2 < -4.0f && g_test_robot.yaw_td.x2 > -10.0f);
+  assert(max_abs_x2 < 12.0f);
+
+  /* 2. Pitch at upper soft limit (0.50f): keep pushing positive stick -> FF settles to 0 */
+  FeedAllMotorsNormal(0.0f, g_test_robot.yaw_td.x1, 0.50f, 0.0f, 0.0f, 0.0f);
+  g_test_robot.pitch_target = 0.50f;
+  PidReset(&g_test_robot.pitch_pos_pid);
+  PidReset(&g_test_robot.pitch_vel_pid);
+  g_test_robot.pitch_td.x1 = 0.50f;
+  g_test_robot.pitch_td.x2 = 0.0f;
+  GimbalFeedforwardReset(&g_test_robot.pitch_ff);
+  for (int t = 0; t < 100; ++t)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, g_test_robot.yaw_td.x1, 0.50f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 660, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  }
+  assert(NearF(g_test_robot.pitch_target, 0.50f, 1e-6f));
+  assert(NearF(g_test_robot.pitch_td.x2, 0.0f, 1e-4f));
+  assert(NearF(g_test_robot.pitch_torque_cmd, 0.8f * cosf(0.50f), 0.02f));
+
+  /* 3. Disable -> re-enable re-anchors TD states with x2=0 and zero jump */
+  HostAdvanceTick(1U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwDown, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.gimbal_active);
+  assert(NearF(g_test_robot.yaw_td.x2, 0.0f, 1e-6f));
+  assert(NearF(g_test_robot.pitch_td.x2, 0.0f, 1e-6f));
+
+  HostAdvanceTick(2U);
+  FeedAllMotorsNormal(0.0f, 0.40f, 0.10f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  /* Tolerance 5e-4 rad covers DM4310 16-bit position quantization (~3.8e-4 rad/LSB) */
+  assert(NearF(g_test_robot.yaw_td.x1, 0.40f, 5e-4f));
+  assert(NearF(g_test_robot.yaw_td.x2, 0.0f, 1e-6f));
+  assert(NearF(g_test_robot.pitch_td.x1, 0.10f, 5e-4f));
+  assert(NearF(g_test_robot.pitch_td.x2, 0.0f, 1e-6f));
+  assert(NearF(g_test_robot.yaw_torque_cmd, 0.0f, 1e-3f));
+}
+
+static void TestChassisOfflineWheelPowerBudgetIsolation(void)
+{
+  /* Compare 3 online wheels + 1 offline high-speed wheel vs 3 online + 1 offline zero-speed wheel */
+  float online_cur_high_offline[3] = {0};
+  float online_cur_zero_offline[3] = {0};
+
+  for (int trial = 0; trial < 2; ++trial)
+  {
+    SetupRobot();
+    HostSetTick(100U);
+    uint8_t rx[8];
+
+    /* Bring all 4 wheels online; wheel 3 spins at 800 rad/s (~7639 rpm) in trial 0, 0 in trial 1 */
+    int16_t w3_rpm = (trial == 0) ? 7639 : 0;
+    BuildDjiRxFrame(0U, 0, 0, 30U, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x201U, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x202U, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x203U, rx);
+    BuildDjiRxFrame(0U, w3_rpm, 0, 30U, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x204U, rx);
+
+    /* Advance past offline timeout for wheel 3 while keeping wheels 0..2 and DT7 fresh */
+    for (int step = 0; step < 12; ++step)
+    {
+      HostAdvanceTick(25U);
+      BuildDjiRxFrame(0U, 0, 0, 30U, rx);
+      RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x201U, rx);
+      RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x202U, rx);
+      RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x203U, rx);
+      FeedDt7(0, 0, 0, 660, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+      RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    }
+    assert(!PeripheralIsOnline(&g_test_robot.chassis_motors[3].guard));
+
+    /* Drive hard forward under 45 W budget */
+    RefereeGameRobotState rstate = {0};
+    RefereePowerHeatData pheat = {0};
+    rstate.robot_id = 1U;
+    rstate.chassis_power_limit = 45U;
+    rstate.power_management_chassis_output = 1U;
+    rstate.power_management_gimbal_output = 1U;
+    rstate.power_management_shooter_output = 1U;
+    pheat.buffer_energy = 40U;
+    FeedRefereePacket(0x0201U, &rstate, sizeof(rstate));
+    FeedRefereePacket(0x0202U, &pheat, sizeof(pheat));
+
+    for (int t = 0; t < 20; ++t)
+    {
+      HostAdvanceTick(1U);
+      BuildDjiRxFrame(0U, 0, 0, 30U, rx);
+      RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x201U, rx);
+      RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x202U, rx);
+      RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x203U, rx);
+      FeedDt7(0, 0, 0, 660, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+      RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+      RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+      RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+    }
+
+    assert(NearF(g_test_robot.last_allocated_currents[3], 0.0f, 1e-6f));
+    for (int i = 0; i < 3; ++i)
+    {
+      if (trial == 0)
+      {
+        online_cur_high_offline[i] = g_test_robot.last_allocated_currents[i];
+      }
+      else
+      {
+        online_cur_zero_offline[i] = g_test_robot.last_allocated_currents[i];
+      }
+    }
+  }
+
+  for (int i = 0; i < 3; ++i)
+  {
+    assert(fabsf(online_cur_high_offline[i]) > 1.0f);
+    assert(NearF(online_cur_high_offline[i], online_cur_zero_offline[i], 1e-4f));
+  }
+
+  /* Verify first-tick enable does NOT misclassify a spinning wheel as offline/zero */
+  SetupRobot();
+  HostSetTick(100U);
+  uint8_t rx[8];
+  BuildDjiRxFrame(0U, 3000, 0, 30U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x201U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x202U, rx);
+  BuildDjiRxFrame(0U, -3000, 0, 30U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x203U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x204U, rx);
+  FeedDt7(0, 0, 0, 660, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.chassis_motors[0].guard.state == kPeripheralStateEnabled);
+  assert(fabsf(g_test_robot.last_allocated_currents[0]) > 0.1f);
+}
+
+static void TestFrictionLadrcAccelFeedforward(void)
+{
+  SetupRobot();
+  g_test_robot.tuning.shoot.friction_ramp_rise_rate = 600.0f;
+  g_test_robot.tuning.shoot.friction_ramp_fall_rate = 800.0f;
+  HostSetTick(100U);
+
+  /* Turn friction wheels on */
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+
+  /* During ramp-up, ff_accel should match +600 rad/s^2 (with reduction ratio) */
+  float red_l = g_test_robot.motor_map.shoot_friction[kAppFrictionLeft].reduction_ratio;
+  float red_r = g_test_robot.motor_map.shoot_friction[kAppFrictionRight].reduction_ratio;
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionLeft].state.ff_accel,
+               600.0f * red_l, 1.0f));
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionRight].state.ff_accel,
+               600.0f * red_r, 1.0f));
+  /* With b0=150, 600/150 = 4.0 A feedforward contribution on top of speed error */
+  assert(g_test_robot.friction_motors[kAppFrictionLeft].state.given_current > 3.5f);
+
+  /* Ramp all the way to steady state (650 / 600 = 1.084 s -> 1200 ticks) */
+  float fric_rpm = RadSToRpm(g_test_robot.shoot_cfg.friction_omega);
+  for (int t = 0; t < 1200; ++t)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionLeft].state.ff_accel,
+               0.0f, 1e-4f));
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionRight].state.ff_accel,
+               0.0f, 1e-4f));
+
+  /* Disable friction wheels -> ff_accel explicitly cleared to 0 */
+  HostAdvanceTick(1U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwDown, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionLeft].state.ff_accel,
+               0.0f, 1e-6f));
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionRight].state.ff_accel,
+               0.0f, 1e-6f));
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -1287,5 +1529,8 @@ int main(void)
   TestPitchSlopeGravityProjection();
   TestSingleShotWindowJamCapAndThermalDerating();
   TestRefereePowerPortGating();
+  TestGimbalTdSmoothingAndSoftLimitFf();
+  TestChassisOfflineWheelPowerBudgetIsolation();
+  TestFrictionLadrcAccelFeedforward();
   return 0;
 }
