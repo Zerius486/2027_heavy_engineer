@@ -48,6 +48,18 @@ void RobotCtrlOnCanRx(RobotSystem *sys, const void *can_bus, uint32_t std_id,
 void RobotCtrlUpdateImuSnapshot(RobotSystem *sys, const Bmi088Object *imu);
 
 /**
+ * @brief 原子更新视觉下行自瞄指令快照
+ */
+void RobotCtrlUpdateVisionCommand(RobotSystem *sys,
+                                  const RobotVisionCommand *cmd);
+
+/**
+ * @brief 合成枪管世界系四元数并结合裁判弹速生成视觉上行状态
+ */
+bool RobotCtrlBuildVisionState(RobotSystem *sys, const RefereeObject *referee,
+                               RobotVisionUplinkState *out);
+
+/**
  * @brief 解析 DT7 遥控器与键鼠输入并生成安全互锁的运动/火控指令
  */
 void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,

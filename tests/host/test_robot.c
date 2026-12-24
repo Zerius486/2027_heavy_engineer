@@ -303,6 +303,11 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
   };
   tuning->gimbal.yaw_td_r = 150.0f;
   tuning->gimbal.yaw_td_h = 0.015f;
+  tuning->gimbal.use_ladrc_vel_loop = true;
+  tuning->gimbal.yaw_vel_ladrc =
+      (DjiMotorLadrcConfig){60.0f, 15.0f, 25.0f, 1U};
+  tuning->gimbal.pitch_vel_ladrc =
+      (DjiMotorLadrcConfig){60.0f, 14.0f, 25.0f, 1U};
   tuning->gimbal.yaw_torque_max = 6.0f;
   tuning->gimbal.use_imu_yaw_comp = true;
 
@@ -370,6 +375,7 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .integral_max = 1.0f,
   };
   tuning->shoot.dial_torque_max = 6.0f;
+  tuning->shoot.dial_shot_duration_s = 0.0f;
   tuning->shoot.jam_angle_err_rad = 0.15f;
   tuning->shoot.jam_omega_thresh = 0.3f;
   tuning->shoot.jam_torque_thresh = 3.5f;
@@ -400,6 +406,15 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .kb_slow_speed_scale = 0.35f,
       .burst_hold_ms = 250U,
       .wheel_spin_threshold = 300,
+  };
+  tuning->vision = (AppVisionControlConfig){
+      .enabled = true,
+      .allow_auto_fire = true,
+      .default_bullet_speed = 15.5f,
+      .max_extrapolate_s = 0.015f,
+      .tx_period_ms = 2U,
+      .max_yaw_accel_ff = 60.0f,
+      .max_pitch_accel_ff = 40.0f,
   };
 }
 
@@ -1326,6 +1341,7 @@ static void TestGimbalTdSmoothingAndSoftLimitFf(void)
   g_test_robot.pitch_target = 0.50f;
   PidReset(&g_test_robot.pitch_pos_pid);
   PidReset(&g_test_robot.pitch_vel_pid);
+  LadrcReset(&g_test_robot.pitch_vel_ladrc);
   g_test_robot.pitch_td.x1 = 0.50f;
   g_test_robot.pitch_td.x2 = 0.0f;
   GimbalFeedforwardReset(&g_test_robot.pitch_ff);
@@ -1515,6 +1531,253 @@ static void TestFrictionLadrcAccelFeedforward(void)
                0.0f, 1e-6f));
 }
 
+static void TestPitch3DSideSlopeGravityProjection(void)
+{
+  const float slope = 20.0f * (float)M_PI / 180.0f;
+  SetupRobot();
+
+  Bmi088Object imu = {0};
+  PeripheralGuardInit(&imu.guard, "bmi088", kPeripheralTypeImu, 20U, &imu,
+                      NULL);
+  HostSetTick(100U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  PeripheralGuardEnable(&imu.guard);
+  imu.is_inited = true;
+  imu.is_imu_enabled = true;
+  imu.is_data_ready = true;
+
+  /* 1. Side-slope roll=+20 deg, yaw_rel=0, pitch_rel=0 -> 0.8 * cos(20 deg) (not 0.8!) */
+  imu.euler.roll = slope;
+  imu.euler.pitch = 0.0f;
+  imu.euler.yaw = 0.0f;
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.pitch_torque_cmd, 0.8f * cosf(slope), 0.01f));
+
+  /* 2. Extreme 90 deg side-slope roll, yaw_rel=0, pitch_rel=0 -> gravity lies along pitch axis => 0 Nm */
+  HostAdvanceTick(2U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  imu.euler.roll = (float)M_PI / 2.0f;
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.pitch_torque_cmd, 0.0f, 0.01f));
+}
+
+static void TestGimbalLadrcVelocityLoopAndAccelFf(void)
+{
+  SetupRobot();
+  HostSetTick(100U);
+
+  /* Disable gravity FF on Pitch so torque reflects pure LADRC + accel FF */
+  g_test_robot.tuning.gimbal.pitch_ff.enable_gravity_ff = false;
+  g_test_robot.pitch_ff.config.enable_gravity_ff = false;
+  g_test_robot.tuning.gimbal.use_ladrc_vel_loop = true;
+
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+
+  /* Feed right-click vision command with pure yaw_acceleration = 25 rad/s^2 (b0=25 -> +1.0 Nm FF) */
+  RobotVisionCommand vcmd = {
+      .valid = true,
+      .mode = 1U,
+      .yaw = 0.0f,
+      .yaw_velocity = 0.0f,
+      .yaw_acceleration = 25.0f,
+      .pitch = 0.0f,
+      .pitch_velocity = 0.0f,
+      .pitch_acceleration = 0.0f,
+  };
+  HostAdvanceTick(1U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 1, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlUpdateVisionCommand(&g_test_robot, &vcmd);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.yaw_torque_cmd, 1.0f, 0.02f));
+
+  /* Verify LESO rejects constant disturbance when motor stalls at 0 despite +0.5 rad error */
+  vcmd.yaw = 0.5f;
+  vcmd.yaw_acceleration = 0.0f;
+  RobotCtrlUpdateVisionCommand(&g_test_robot, &vcmd);
+  float first_torque = 0.0f;
+  for (int t = 0; t < 40; ++t)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 1, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    if (t == 0)
+    {
+      first_torque = g_test_robot.yaw_torque_cmd;
+    }
+  }
+  assert(g_test_robot.yaw_torque_cmd > first_torque + 0.5f);
+  assert(fabsf(g_test_robot.yaw_vel_ladrc.z2) > 1.0f);
+}
+
+static void TestVisionAutoAimArbitrationAndFireControl(void)
+{
+  SetupRobot();
+  HostSetTick(100U);
+
+  Bmi088Object imu = {0};
+  PeripheralGuardInit(&imu.guard, "bmi088", kPeripheralTypeImu, 20U, &imu,
+                      NULL);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  PeripheralGuardEnable(&imu.guard);
+  imu.is_inited = true;
+  imu.is_imu_enabled = true;
+  imu.is_data_ready = true;
+  imu.euler.roll = 0.0f;
+  imu.euler.pitch = -0.10f; /* Chassis uphill +0.10 rad */
+  imu.euler.yaw = 0.0f;
+
+  float fric_rpm = RadSToRpm(650.0f);
+  FeedAllMotorsNormal(0.0f, 3.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, kKeyPressedOffsetF);
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+
+  /* Enable step complete; check uplink uses default 15.5 m/s 42mm speed and q_wg */
+  HostAdvanceTick(1U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+
+  const float expected_pitch_offset = asinf(sinf(0.10f) * cosf(3.0f));
+  RobotVisionUplinkState up = {0};
+  assert(RobotCtrlBuildVisionState(&g_test_robot, &g_referee, &up));
+  assert(NearF(up.bullet_speed, 15.5f, 1e-4f));
+  assert(NearF(up.pitch, expected_pitch_offset, 2e-3f));
+  float qnorm = sqrtf(up.q[0] * up.q[0] + up.q[1] * up.q[1] +
+                      up.q[2] * up.q[2] + up.q[3] * up.q[3]);
+  assert(NearF(qnorm, 1.0f, 1e-4f));
+
+  /* Feed referee 0x0207 42mm shoot speed -> uplink updates */
+  RefereeShootData sdata = {
+      .bullet_type = 2U,
+      .shooter_number = 1U,
+      .launching_frequency = 4U,
+      .initial_speed = 15.8f,
+  };
+  FeedRefereePacket(0x0207U, &sdata, sizeof(sdata));
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  assert(RobotCtrlBuildVisionState(&g_test_robot, &g_referee, &up));
+  assert(NearF(up.bullet_speed, 15.8f, 1e-3f));
+
+  /* Right-click + mode=2 command crossing +pi -> shortest-path yaw target > pi */
+  RobotVisionCommand vcmd = {
+      .valid = true,
+      .mode = 2U,
+      .yaw = -3.0f, /* Across +pi from +3.0 rad => err = +0.2832 rad */
+      .yaw_velocity = 1.0f,
+      .yaw_acceleration = 5.0f,
+      .pitch = 0.25f, /* World pitch +0.25 - offset(+0.10) => rel +0.15 */
+      .pitch_velocity = 0.2f,
+      .pitch_acceleration = 2.0f,
+      .fire_rate_hz = 5U,
+  };
+  HostAdvanceTick(2U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  FeedAllMotorsNormal(0.0f, 3.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 1, 0U);
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlUpdateVisionCommand(&g_test_robot, &vcmd);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(g_test_robot.vision_controlling);
+  assert(g_test_robot.yaw_target > 3.2f);
+  assert(NearF(g_test_robot.pitch_target, 0.25f - expected_pitch_offset, 1e-2f));
+  assert(NearF(g_test_robot.vision_fire_freq_hz, 5.0f, 1e-4f));
+
+  /* Advance 210 ms (> 200 ms period for 5 Hz) keeping DT7 fresh -> dial triggers 1 shot & increments count */
+  for (int k = 0; k < 5; ++k)
+  {
+    HostAdvanceTick(42U);
+    FeedAllMotorsNormal(0.0f, 3.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 1, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.shot_bullet_count == 1U);
+  assert(NearF(g_test_robot.dial_target_angle,
+               g_test_robot.shoot_cfg.feed_angle, 5e-4f));
+
+  /* Release right-click -> bumpless exit from vision control */
+  HostAdvanceTick(2U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.vision_controlling);
+  assert(NearF(g_test_robot.vision_fire_freq_hz, 0.0f, 1e-6f));
+  assert(NearF(g_test_robot.yaw_target, 3.0f, 1e-3f));
+}
+
+static void TestDialQuinticTrajectory(void)
+{
+  SetupRobot();
+  g_test_robot.tuning.shoot.dial_shot_duration_s = 0.05f;
+  HostSetTick(100U);
+  float fric_rpm = RadSToRpm(650.0f);
+
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.friction_ready);
+
+  /* Trigger single shot at 1 kHz */
+  HostAdvanceTick(1U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  float target = g_test_robot.shoot_cfg.feed_angle;
+  assert(NearF(g_test_robot.dial_target_angle, target, 5e-4f));
+  /* At t=1ms of 50ms quintic profile, position should barely have moved (smooth S-curve) */
+  assert(g_test_robot.dial_traj.position < 0.05f * target);
+
+  float peak_vel = 0.0f;
+  for (int t = 1; t < 50; ++t)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, g_test_robot.dial_traj.position,
+                        g_test_robot.dial_traj.velocity);
+    FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+    if (g_test_robot.dial_traj.velocity > peak_vel)
+    {
+      peak_vel = g_test_robot.dial_traj.velocity;
+    }
+  }
+  assert(peak_vel > 10.0f);
+  assert(NearF(g_test_robot.dial_traj.position, target, 5e-4f));
+  assert(NearF(g_test_robot.dial_traj.velocity, 0.0f, 1e-4f));
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -1532,5 +1795,9 @@ int main(void)
   TestGimbalTdSmoothingAndSoftLimitFf();
   TestChassisOfflineWheelPowerBudgetIsolation();
   TestFrictionLadrcAccelFeedforward();
+  TestPitch3DSideSlopeGravityProjection();
+  TestGimbalLadrcVelocityLoopAndAccelFf();
+  TestVisionAutoAimArbitrationAndFireControl();
+  TestDialQuinticTrajectory();
   return 0;
 }

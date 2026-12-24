@@ -10,22 +10,35 @@
 
 #include "app_config.h"
 #include "app_debug.h"
+#include "app_protocol.h"
 #include "app_referee.h"
 #include "app_robot_ctrl.h"
 #include "board_config.h"
 #include "bsp_fdcan.h"
 #include "bsp_iwdg.h"
+#include "bsp_profile.h"
 #include "dev_bmi088.h"
 #include "dev_dji_dt7.h"
 #include "dev_peripheral.h"
 #include "stm32h7xx_hal.h"
 
-// 整车控制主状态驻留 0 等待周期 DTCMRAM，严禁放置于任务栈
+// 整车控制主状态与 DWT 剖析对象驻留 0 等待周期 DTCMRAM，严禁放置于任务栈
 #if defined(__arm__) || defined(__thumb__)
 static RobotSystem g_robot __attribute__((section(".dtcmram")));
+static ProfileObject g_profile_manager __attribute__((section(".dtcmram")));
+static ProfileObject g_profile_gimbal __attribute__((section(".dtcmram")));
+static ProfileObject g_profile_chassis __attribute__((section(".dtcmram")));
+static ProfileObject g_profile_shoot __attribute__((section(".dtcmram")));
 #else
 static RobotSystem g_robot;
+static ProfileObject g_profile_manager;
+static ProfileObject g_profile_gimbal;
+static ProfileObject g_profile_chassis;
+static ProfileObject g_profile_shoot;
 #endif
+
+static uint32_t s_last_vision_tx_ms = 0U;
+static bool s_has_vision_tx = false;
 
 static bool RobotHalCanSend(void *bus, uint32_t std_id, const uint8_t data[8])
 {
@@ -56,6 +69,14 @@ static void Fdcan3RxCallback(uint32_t std_id, uint8_t *rx_buffer)
  */
 void RobotAppHardwareInit(void)
 {
+  ProfileInit();
+  ProfileReset(&g_profile_manager);
+  ProfileReset(&g_profile_gimbal);
+  ProfileReset(&g_profile_chassis);
+  ProfileReset(&g_profile_shoot);
+  s_last_vision_tx_ms = 0U;
+  s_has_vision_tx = false;
+
   PeripheralManagerInit();
 
   RobotBusTxOps bus = {
@@ -90,8 +111,10 @@ uint32_t ManagerTaskInit(void)
  */
 void ManagerTaskLoop(void)
 {
+  ProfileBegin(&g_profile_manager);
   RobotCtrlStepManager(&g_robot, &g_referee, HAL_GetTick());
   BspIwdgFeed();
+  ProfileEnd(&g_profile_manager);
 }
 
 /**
@@ -178,6 +201,7 @@ uint32_t GimbalTaskInit(void)
  */
 void GimbalTaskLoop(void)
 {
+  ProfileBegin(&g_profile_gimbal);
   float dt = AppTaskGetCurrentPeriodSec();
   uint32_t now_ms = HAL_GetTick();
 
@@ -187,10 +211,48 @@ void GimbalTaskLoop(void)
   }
   RobotCtrlUpdateImuSnapshot(&g_robot, &g_bmi088);
   RobotCtrlParseInput(&g_robot, &g_dt7_object, dt, now_ms);
+
+  VisionToGimbal vraw = {0};
+  bool v_ok = VisionProtocolSampleCommand(
+      &vraw, g_app_tuning_config.vision.max_extrapolate_s);
+  RobotVisionCommand vcmd = {
+      .valid = v_ok,
+      .mode = vraw.mode,
+      .yaw = vraw.yaw,
+      .yaw_velocity = vraw.yaw_velocity,
+      .yaw_acceleration = vraw.yaw_acceleration,
+      .pitch = vraw.pitch,
+      .pitch_velocity = vraw.pitch_velocity,
+      .pitch_acceleration = vraw.pitch_acceleration,
+      .fire_rate_hz = vraw.fire_rate_hz,
+  };
+  RobotCtrlUpdateVisionCommand(&g_robot, &vcmd);
+
   (void)DebugProtocolProcessRx(&g_robot);
   RobotCtrlStepGimbal(&g_robot, dt, now_ms);
+
+  uint32_t vtx_period = g_app_tuning_config.vision.tx_period_ms;
+  if (vtx_period == 0U)
+  {
+    vtx_period = 2U;
+  }
+  if (!s_has_vision_tx || (uint32_t)(now_ms - s_last_vision_tx_ms) >= vtx_period)
+  {
+    RobotVisionUplinkState up = {0};
+    if (RobotCtrlBuildVisionState(&g_robot, &g_referee, &up))
+    {
+      VisionProtocolUpdateGimbalState(up.mode, up.q, up.yaw, up.yaw_velocity,
+                                      up.pitch, up.pitch_velocity,
+                                      up.bullet_speed, up.bullet_count);
+      VisionProtocolTransmitGimbalState();
+      s_last_vision_tx_ms = now_ms;
+      s_has_vision_tx = true;
+    }
+  }
+
   (void)DebugProtocolStepTx(&g_robot, &g_bmi088, &g_dt7_object, &g_referee,
                             now_ms);
+  ProfileEnd(&g_profile_gimbal);
 }
 
 /**
@@ -207,8 +269,10 @@ uint32_t ChassisTaskInit(void)
  */
 void ChassisTaskLoop(void)
 {
+  ProfileBegin(&g_profile_chassis);
   float dt = AppTaskGetCurrentPeriodSec();
   RobotCtrlStepChassis(&g_robot, &g_referee, dt, HAL_GetTick());
+  ProfileEnd(&g_profile_chassis);
 }
 
 /**
@@ -225,6 +289,8 @@ uint32_t ShootTaskInit(void)
  */
 void ShootTaskLoop(void)
 {
+  ProfileBegin(&g_profile_shoot);
   float dt = AppTaskGetCurrentPeriodSec();
   RobotCtrlStepShoot(&g_robot, &g_referee, dt, HAL_GetTick());
+  ProfileEnd(&g_profile_shoot);
 }

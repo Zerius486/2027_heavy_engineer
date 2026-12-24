@@ -157,6 +157,8 @@ typedef struct
 {
   PidConfig yaw_pos_pid;          // Yaw 位置外环 PID（rad -> rad/s）
   PidConfig yaw_vel_pid;          // Yaw 速度内环 PID（rad/s -> Nm）
+  bool use_ladrc_vel_loop;        // 是否启用云台速度内环 1 阶 LADRC
+  DjiMotorLadrcConfig yaw_vel_ladrc;   // Yaw 速度内环 1 阶 LADRC 参数
   GimbalFeedforwardConfig yaw_ff; // Yaw 双级前馈配置
   float yaw_td_r;                 // Yaw 目标跟踪微分器加速度上限（rad/s^2，<=0 关闭）
   float yaw_td_h;                 // Yaw 目标跟踪微分器滤波时间（s，<=0 关闭）
@@ -165,6 +167,7 @@ typedef struct
 
   PidConfig pitch_pos_pid;          // Pitch 位置外环 PID（rad -> rad/s）
   PidConfig pitch_vel_pid;          // Pitch 速度内环 PID（rad/s -> Nm）
+  DjiMotorLadrcConfig pitch_vel_ladrc; // Pitch 速度内环 1 阶 LADRC 参数
   GimbalFeedforwardConfig pitch_ff; // Pitch 双级前馈配置（含重力补偿）
   float pitch_td_r;                 // Pitch 目标跟踪微分器加速度上限（rad/s^2，<=0 关闭）
   float pitch_td_h;                 // Pitch 目标跟踪微分器滤波时间（s，<=0 关闭）
@@ -188,9 +191,10 @@ typedef struct
   float friction_ready_tolerance;     // 摩擦轮就绪误差阈值（rad/s）
   float friction_min_fire_omega;      // 允许拨弹最低摩擦轮转速（rad/s）
 
-  PidConfig dial_pos_pid; // 拨弹盘位置外环 PID（rad -> rad/s）
-  PidConfig dial_vel_pid; // 拨弹盘速度内环 PID（rad/s -> Nm）
-  float dial_torque_max;  // 拨弹盘 MIT 输出力矩限幅（Nm）
+  PidConfig dial_pos_pid;     // 拨弹盘位置外环 PID（rad -> rad/s）
+  PidConfig dial_vel_pid;     // 拨弹盘速度内环 PID（rad/s -> Nm）
+  float dial_torque_max;      // 拨弹盘 MIT 输出力矩限幅（Nm）
+  float dial_shot_duration_s; // 拨弹盘单发五次轨迹时长（s，<=0 直接阶跃）
 
   float jam_angle_err_rad;   // 卡弹判定角度误差阈值（rad）
   float jam_omega_thresh;    // 卡弹判定角速度上限（rad/s）
@@ -241,6 +245,18 @@ typedef struct
   bool enable_zupt;                  // 是否启用 ESKF 保守静止 ZUPT 零偏修正
 } AppImuConfig;
 
+// 视觉自瞄仲裁、弹速兜底与前馈限幅配置
+typedef struct
+{
+  bool enabled;               // 是否允许视觉自瞄接管
+  bool allow_auto_fire;       // 是否允许视觉 mode==2 协同触发拨弹（仍受热量/就绪硬门控）
+  float default_bullet_speed; // 42mm 标称默认弹速（m/s，首弹前兜底）
+  float max_extrapolate_s;    // 视觉指令 200Hz->1kHz 帧间外推上限（s）
+  uint32_t tx_period_ms;      // 上行视觉状态发送周期（ms）
+  float max_yaw_accel_ff;     // 视觉 Yaw 加速度前馈限幅（rad/s^2）
+  float max_pitch_accel_ff;   // 视觉 Pitch 加速度前馈限幅（rad/s^2）
+} AppVisionControlConfig;
+
 // 整车控制调参总配置
 typedef struct
 {
@@ -249,6 +265,7 @@ typedef struct
   AppShootControlConfig shoot;
   AppInputConfig input;
   AppImuConfig imu;
+  AppVisionControlConfig vision;
 } AppRobotTuningConfig;
 
 extern const AppRobotConfig g_app_robot_config;

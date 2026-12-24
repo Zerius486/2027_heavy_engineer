@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "alg_conversion.h"
 #include "bsp_critical.h"
 #include "bsp_stream.h"
 #include "bsp_uart.h"
@@ -30,6 +31,9 @@ static bool s_has_default_tuning = false;
 static uint32_t s_tx_period_ms = kDebugDefaultTxPeriodMs;
 static uint32_t s_last_tx_ms = 0U;
 static bool s_has_tx = false;
+static float s_excite_amp = 0.15f;
+static int8_t s_yaw_step_sign = 1;
+static int8_t s_pitch_step_sign = 1;
 
 static uint8_t s_rx_stream_buf[kDebugRxStreamCapacity];
 static StreamBuffer s_rx_stream;
@@ -145,6 +149,9 @@ bool DebugProtocolInit(UART_HandleTypeDef *huart,
   s_tx_period_ms = kDebugDefaultTxPeriodMs;
   s_last_tx_ms = 0U;
   s_has_tx = false;
+  s_excite_amp = 0.15f;
+  s_yaw_step_sign = 1;
+  s_pitch_step_sign = 1;
   if (default_tuning != NULL)
   {
     s_default_tuning = *default_tuning;
@@ -468,6 +475,79 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     s_tx_period_ms = (uint32_t)(value + 0.5f);
     break;
 
+  case kDebugParamYawVelOmega0:
+    if (!InRange(value, 10.0f, 300.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.yaw_vel_ladrc.omega_0 = value;
+    (void)LadrcSetBandwidth(&sys->yaw_vel_ladrc, value,
+                            sys->yaw_vel_ladrc.omega_c);
+    break;
+
+  case kDebugParamYawVelOmegaC:
+    if (!InRange(value, 2.0f, 100.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.yaw_vel_ladrc.omega_c = value;
+    (void)LadrcSetBandwidth(&sys->yaw_vel_ladrc, sys->yaw_vel_ladrc.omega_0,
+                            value);
+    break;
+
+  case kDebugParamYawVelB0:
+    if (!InRange(value, 2.0f, 200.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.yaw_vel_ladrc.b0 = value;
+    (void)LadrcSetB0(&sys->yaw_vel_ladrc, value);
+    break;
+
+  case kDebugParamPitchVelOmega0:
+    if (!InRange(value, 10.0f, 300.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.pitch_vel_ladrc.omega_0 = value;
+    (void)LadrcSetBandwidth(&sys->pitch_vel_ladrc, value,
+                            sys->pitch_vel_ladrc.omega_c);
+    break;
+
+  case kDebugParamPitchVelOmegaC:
+    if (!InRange(value, 2.0f, 100.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.pitch_vel_ladrc.omega_c = value;
+    (void)LadrcSetBandwidth(&sys->pitch_vel_ladrc, sys->pitch_vel_ladrc.omega_0,
+                            value);
+    break;
+
+  case kDebugParamPitchVelB0:
+    if (!InRange(value, 2.0f, 200.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.pitch_vel_ladrc.b0 = value;
+    (void)LadrcSetB0(&sys->pitch_vel_ladrc, value);
+    break;
+
+  case kDebugParamExciteAmp:
+    if (!InRange(value, 0.0f, 0.35f))
+    {
+      ok = false;
+      break;
+    }
+    s_excite_amp = value;
+    break;
+
   default:
     ok = false;
     break;
@@ -508,10 +588,12 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
 
     sys->tuning.gimbal.yaw_pos_pid = def->gimbal.yaw_pos_pid;
     sys->tuning.gimbal.yaw_vel_pid = def->gimbal.yaw_vel_pid;
+    sys->tuning.gimbal.yaw_vel_ladrc = def->gimbal.yaw_vel_ladrc;
     sys->tuning.gimbal.yaw_td_r = def->gimbal.yaw_td_r;
     sys->tuning.gimbal.yaw_td_h = def->gimbal.yaw_td_h;
     sys->tuning.gimbal.pitch_pos_pid = def->gimbal.pitch_pos_pid;
     sys->tuning.gimbal.pitch_vel_pid = def->gimbal.pitch_vel_pid;
+    sys->tuning.gimbal.pitch_vel_ladrc = def->gimbal.pitch_vel_ladrc;
     sys->tuning.gimbal.pitch_ff = def->gimbal.pitch_ff;
     sys->tuning.gimbal.pitch_td_r = def->gimbal.pitch_td_r;
     sys->tuning.gimbal.pitch_td_h = def->gimbal.pitch_td_h;
@@ -530,6 +612,28 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     (void)PidSetGains(&sys->pitch_vel_pid, def->gimbal.pitch_vel_pid.kp,
                       def->gimbal.pitch_vel_pid.ki,
                       def->gimbal.pitch_vel_pid.kd);
+    if (def->gimbal.yaw_vel_ladrc.omega_0 > 0.0f &&
+        def->gimbal.yaw_vel_ladrc.omega_c > 0.0f)
+    {
+      (void)LadrcSetBandwidth(&sys->yaw_vel_ladrc,
+                              def->gimbal.yaw_vel_ladrc.omega_0,
+                              def->gimbal.yaw_vel_ladrc.omega_c);
+    }
+    if (def->gimbal.yaw_vel_ladrc.b0 > 0.0f)
+    {
+      (void)LadrcSetB0(&sys->yaw_vel_ladrc, def->gimbal.yaw_vel_ladrc.b0);
+    }
+    if (def->gimbal.pitch_vel_ladrc.omega_0 > 0.0f &&
+        def->gimbal.pitch_vel_ladrc.omega_c > 0.0f)
+    {
+      (void)LadrcSetBandwidth(&sys->pitch_vel_ladrc,
+                              def->gimbal.pitch_vel_ladrc.omega_0,
+                              def->gimbal.pitch_vel_ladrc.omega_c);
+    }
+    if (def->gimbal.pitch_vel_ladrc.b0 > 0.0f)
+    {
+      (void)LadrcSetB0(&sys->pitch_vel_ladrc, def->gimbal.pitch_vel_ladrc.b0);
+    }
     sys->pitch_ff.config = def->gimbal.pitch_ff;
 
     sys->yaw_td.r =
@@ -580,6 +684,76 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     }
 
     s_tx_period_ms = kDebugDefaultTxPeriodMs;
+    s_excite_amp = 0.15f;
+    BspExitCritical(primask);
+    return true;
+  }
+
+  case kDebugActionStepYaw:
+  {
+    if (!sys->gimbal_active || PeripheralManagerIsEmergencyStopped() ||
+        s_excite_amp <= 0.0f)
+    {
+      return false;
+    }
+    uint32_t primask = BspEnterCritical();
+    float next = sys->yaw_target + (float)s_yaw_step_sign * s_excite_amp;
+    if (!sys->yaw_using_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+    {
+      next = MathClamp(next, sys->gimbal_cfg.yaw_min, sys->gimbal_cfg.yaw_max);
+    }
+    sys->yaw_target = next;
+    s_yaw_step_sign = (int8_t)(-s_yaw_step_sign);
+    BspExitCritical(primask);
+    return true;
+  }
+
+  case kDebugActionStepPitch:
+  {
+    if (!sys->gimbal_active || PeripheralManagerIsEmergencyStopped() ||
+        s_excite_amp <= 0.0f)
+    {
+      return false;
+    }
+    uint32_t primask = BspEnterCritical();
+    float next = sys->pitch_target + (float)s_pitch_step_sign * s_excite_amp;
+    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+    {
+      next = MathClamp(next, sys->gimbal_cfg.pitch_min,
+                       sys->gimbal_cfg.pitch_max);
+    }
+    sys->pitch_target = next;
+    s_pitch_step_sign = (int8_t)(-s_pitch_step_sign);
+    BspExitCritical(primask);
+    return true;
+  }
+
+  case kDebugActionCancelStep:
+  {
+    uint32_t primask = BspEnterCritical();
+    DmMotorSnapshot ysnap = {0};
+    DmMotorSnapshot psnap = {0};
+    (void)DmMotorGetSnapshot(&sys->yaw_motor, &ysnap);
+    (void)DmMotorGetSnapshot(&sys->pitch_motor, &psnap);
+    float yratio = SafeRatio(sys->motor_map.gimbal_yaw.reduction_ratio);
+    float pratio = SafeRatio(sys->motor_map.gimbal_pitch.reduction_ratio);
+    float yaw_rel = (ysnap.angle - sys->motor_map.gimbal_yaw.zero_angle) / yratio;
+    float pitch_rel =
+        (psnap.angle - sys->motor_map.gimbal_pitch.zero_angle) / pratio;
+    float yaw_fb =
+        sys->yaw_using_imu ? (sys->imu.chassis_yaw_continuous + yaw_rel)
+                           : yaw_rel;
+    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+    {
+      pitch_rel = MathClamp(pitch_rel, sys->gimbal_cfg.pitch_min,
+                            sys->gimbal_cfg.pitch_max);
+    }
+    sys->yaw_target = yaw_fb;
+    sys->pitch_target = pitch_rel;
+    sys->yaw_td.x1 = yaw_fb;
+    sys->yaw_td.x2 = 0.0f;
+    sys->pitch_td.x1 = pitch_rel;
+    sys->pitch_td.x2 = 0.0f;
     BspExitCritical(primask);
     return true;
   }
@@ -904,6 +1078,11 @@ bool DebugProtocolStepTx(const RobotSystem *sys, const Bmi088Object *imu,
 uint32_t DebugProtocolGetTxPeriodMs(void)
 {
   return s_tx_period_ms;
+}
+
+float DebugProtocolGetExciteAmp(void)
+{
+  return s_excite_amp;
 }
 
 void DebugProtocolGetStats(DebugProtocolStats *out)

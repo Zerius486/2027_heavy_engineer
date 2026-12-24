@@ -11,6 +11,7 @@
 
 #include "alg_feedforward.h"
 #include "alg_kinetics.h"
+#include "alg_ladrc.h"
 #include "alg_motion.h"
 #include "alg_pid.h"
 #include "alg_power.h"
@@ -64,7 +65,36 @@ typedef struct
   bool fire_burst_hold;          // 长按连发状态
   bool manual_unjam_pulse;       // 手动退弹边沿脉冲
   bool clear_fault_pulse;        // 故障自愈清除脉冲
+  bool vision_aim_req;           // 视觉自瞄接管请求
+  uint8_t vision_mode_req;       // 视觉工作模式请求（0: 空闲, 1: 自瞄）
 } RobotInputCommand;
+
+// 视觉下行指令纯数据快照（与 app_protocol.h 解耦，供主机测试复用）
+typedef struct
+{
+  bool valid;
+  uint8_t mode; // 0: 不控制, 1: 控制云台, 2: 控制云台并开火
+  float yaw;
+  float yaw_velocity;
+  float yaw_acceleration;
+  float pitch;
+  float pitch_velocity;
+  float pitch_acceleration;
+  uint8_t fire_rate_hz;
+} RobotVisionCommand;
+
+// 视觉上行枪管世界姿态快照（供 app_protocol 上报 vernier）
+typedef struct
+{
+  uint8_t mode;
+  float q[4];
+  float yaw;
+  float yaw_velocity;
+  float pitch;
+  float pitch_velocity;
+  float bullet_speed;
+  uint16_t bullet_count;
+} RobotVisionUplinkState;
 
 // 底盘板载 BMI088 姿态快照（供云台 Yaw 跨线程世界系前馈/补偿及三维重力投影）
 typedef struct
@@ -147,6 +177,14 @@ typedef struct
   bool chassis_power_on; // 裁判系统 0x0201 底盘 24V 供电状态
   bool gimbal_power_on;  // 裁判系统 0x0201 云台 24V 供电状态
   bool shoot_power_on;   // 裁判系统 0x0201 发射 24V 供电状态
+  RobotVisionCommand vision_cmd;   // 最近一次视觉下行控制快照
+  float vision_fire_freq_hz;       // 视觉协同建议射频（Hz，0 表示不自动开火）
+  Quaternion barrel_world_quat;    // 枪管世界系姿态四元数（q_wc * q_yaw * q_pitch）
+  float yaw_world_angle;           // 云台世界系 Yaw 角（rad）
+  float yaw_world_omega;           // 云台世界系 Yaw 角速度（rad/s）
+  float pitch_world_omega;         // 云台 Pitch 角速度（rad/s）
+  float cached_bullet_speed;       // 最近有效 42mm 弹速（m/s）
+  uint16_t shot_bullet_count;      // 累计拨弹计数
 
   // 5. 底盘控制状态
   Chassis kinetics;
@@ -165,6 +203,8 @@ typedef struct
   PidObject yaw_vel_pid;
   PidObject pitch_pos_pid;
   PidObject pitch_vel_pid;
+  LadrcObject yaw_vel_ladrc;
+  LadrcObject pitch_vel_ladrc;
   GimbalFeedforward yaw_ff;
   GimbalFeedforward pitch_ff;
   TdNlObject yaw_td;
@@ -176,6 +216,7 @@ typedef struct
   float pitch_torque_cmd;
   float gimbal_max_temp_c;
   bool yaw_using_imu;
+  bool vision_controlling;
   bool gimbal_active;
   bool gimbal_targets_inited;
 
@@ -185,6 +226,7 @@ typedef struct
   bool friction_ready;
   PidObject dial_pos_pid;
   PidObject dial_vel_pid;
+  MotionTrajectory dial_traj;
   float dial_target_angle;
   float dial_torque_cmd;
   bool dial_target_inited;

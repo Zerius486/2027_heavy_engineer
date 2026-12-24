@@ -83,6 +83,13 @@ typedef enum
   kDebugParamFricOmegaC = 0x12U,
   kDebugParamFricB0 = 0x13U,
   kDebugParamTxPeriodMs = 0x14U,
+  kDebugParamYawVelOmega0 = 0x15U,
+  kDebugParamYawVelOmegaC = 0x16U,
+  kDebugParamYawVelB0 = 0x17U,
+  kDebugParamPitchVelOmega0 = 0x18U,
+  kDebugParamPitchVelOmegaC = 0x19U,
+  kDebugParamPitchVelB0 = 0x1AU,
+  kDebugParamExciteAmp = 0x1BU,
 } DebugParamId;
 
 // kDebugCmdAction 对应的动作 ID
@@ -92,6 +99,9 @@ typedef enum
   kDebugActionClearEstop = 0x02U,  // 解除全局急停锁存
   kDebugActionClearFault = 0x03U,  // 广播故障自愈清错脉冲
   kDebugActionResetTuning = 0x04U, // 恢复默认调参配置
+  kDebugActionStepYaw = 0x05U,     // 台架安全门控 Yaw 交替阶跃激励
+  kDebugActionStepPitch = 0x06U,   // 台架安全门控 Pitch 交替阶跃激励
+  kDebugActionCancelStep = 0x07U,  // 取消激励并重锚定当前角度
 } DebugActionId;
 
 #pragma pack(push, 1)
@@ -165,6 +175,7 @@ bool DebugProtocolStepTx(const RobotSystem *sys, const Bmi088Object *imu,
                          const Dt7Object *dt7, const RefereeObject *referee,
                          uint32_t now_ms);
 uint32_t DebugProtocolGetTxPeriodMs(void);
+float DebugProtocolGetExciteAmp(void);
 void DebugProtocolGetStats(DebugProtocolStats *out);
 
 #ifdef __cplusplus

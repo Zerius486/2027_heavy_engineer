@@ -138,6 +138,9 @@ static void SetupRobotAndDebug(void)
       .output_max = 6.0f,
       .integral_max = 1.0f,
   };
+  tuning.gimbal.use_ladrc_vel_loop = true;
+  tuning.gimbal.yaw_vel_ladrc = (DjiMotorLadrcConfig){60.0f, 15.0f, 25.0f, 1U};
+  tuning.gimbal.pitch_vel_ladrc = (DjiMotorLadrcConfig){60.0f, 14.0f, 25.0f, 1U};
   tuning.gimbal.yaw_td_r = 150.0f;
   tuning.gimbal.yaw_td_h = 0.015f;
   tuning.gimbal.use_imu_yaw_comp = true;
@@ -402,6 +405,69 @@ static void TestRxResyncTuningRangeChecksAndActions(void)
   assert(NearF(g_robot.chassis_motors[0].state.ladrc_loop.b0, 100.0f, 1e-4f));
   assert(NearF(g_robot.friction_motors[0].state.ladrc_loop.b0, 150.0f, 1e-4f));
   assert(DebugProtocolGetTxPeriodMs() == kDebugDefaultTxPeriodMs);
+
+  /* 5. Gimbal LADRC tuning, excite_amp bounds, and safety-gated step excitations */
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamYawVelOmega0, 95.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamYawVelOmegaC, 22.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamYawVelB0, 35.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamPitchVelOmega0, 85.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamPitchVelOmegaC, 18.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamPitchVelB0, 30.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamExciteAmp, 0.25f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 7U);
+  assert(NearF(g_robot.yaw_vel_ladrc.omega_0, 95.0f, 1e-4f));
+  assert(NearF(g_robot.yaw_vel_ladrc.omega_c, 22.0f, 1e-4f));
+  assert(NearF(g_robot.yaw_vel_ladrc.b0, 35.0f, 1e-4f));
+  assert(NearF(g_robot.pitch_vel_ladrc.omega_0, 85.0f, 1e-4f));
+  assert(NearF(g_robot.pitch_vel_ladrc.omega_c, 18.0f, 1e-4f));
+  assert(NearF(g_robot.pitch_vel_ladrc.b0, 30.0f, 1e-4f));
+  assert(NearF(DebugProtocolGetExciteAmp(), 0.25f, 1e-5f));
+
+  /* Out-of-range excite_amp rejected */
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamExciteAmp, 0.8f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 0U);
+  assert(NearF(DebugProtocolGetExciteAmp(), 0.25f, 1e-5f));
+
+  /* Step excitation rejected when gimbal is inactive or E-stopped */
+  g_robot.gimbal_active = false;
+  BuildCmdFrame(kDebugCmdAction, kDebugActionStepYaw, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 0U);
+
+  /* Active gimbal: alternating step + pitch soft-limit clamp + cancel */
+  g_robot.gimbal_active = true;
+  g_robot.yaw_target = 0.0f;
+  g_robot.pitch_target = 0.40f;
+  BuildCmdFrame(kDebugCmdAction, kDebugActionStepYaw, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdAction, kDebugActionStepPitch, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 2U);
+  assert(NearF(g_robot.yaw_target, 0.25f, 1e-5f));
+  assert(NearF(g_robot.pitch_target, 0.50f, 1e-5f)); /* clamped to pitch_max */
+
+  BuildCmdFrame(kDebugCmdAction, kDebugActionStepYaw, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 1U);
+  assert(NearF(g_robot.yaw_target, 0.0f, 1e-5f));
+
+  BuildCmdFrame(kDebugCmdAction, kDebugActionCancelStep, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdAction, kDebugActionResetTuning, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 2U);
+  assert(NearF(g_robot.yaw_vel_ladrc.omega_0, 60.0f, 1e-4f));
+  assert(NearF(g_robot.yaw_vel_ladrc.b0, 25.0f, 1e-4f));
+  assert(NearF(g_robot.pitch_vel_ladrc.omega_c, 14.0f, 1e-4f));
+  assert(NearF(DebugProtocolGetExciteAmp(), 0.15f, 1e-5f));
 }
 
 int main(void)

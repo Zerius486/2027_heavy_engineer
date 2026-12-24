@@ -248,6 +248,14 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .output_max = 6.0f,
                     .integral_max = 1.0f,
                 },
+            .use_ladrc_vel_loop = true,
+            .yaw_vel_ladrc =
+                {
+                    .omega_0 = 60.0f,
+                    .omega_c = 15.0f,
+                    .b0 = 25.0f,
+                    .period_ms = 1U,
+                },
             .yaw_ff =
                 {
                     .enabled = true,
@@ -287,6 +295,13 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .is_antiwindup_enabled = true,
                     .output_max = 6.0f,
                     .integral_max = 1.2f,
+                },
+            .pitch_vel_ladrc =
+                {
+                    .omega_0 = 60.0f,
+                    .omega_c = 14.0f,
+                    .b0 = 25.0f,
+                    .period_ms = 1U,
                 },
             .pitch_ff =
                 {
@@ -351,6 +366,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .integral_max = 1.0f,
                 },
             .dial_torque_max = 6.0f,
+            .dial_shot_duration_s = 0.05f,
             .jam_angle_err_rad = 0.15f,
             .jam_omega_thresh = 0.3f,
             .jam_torque_thresh = 3.5f,
@@ -395,6 +411,16 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .heater_warmup_timeout_ms = 0U, // 非阻塞后台恒温加热，避免冷启动卡顿
             .heater_warmup_tolerance_c = 1.5f,
             .enable_zupt = true,
+        },
+    .vision =
+        {
+            .enabled = true,
+            .allow_auto_fire = true,
+            .default_bullet_speed = 15.5f, // 42mm 标称初速 (m/s)，首弹前兜底
+            .max_extrapolate_s = 0.015f,
+            .tx_period_ms = 2U,            // 500 Hz 上行云台世界姿态
+            .max_yaw_accel_ff = 60.0f,
+            .max_pitch_accel_ff = 40.0f,
         },
 };
 

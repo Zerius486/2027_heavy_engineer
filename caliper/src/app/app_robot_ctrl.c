@@ -68,8 +68,8 @@ static bool ReadDt7Snapshot(const Dt7Object *dt7, Dt7Snapshot *out)
   return true;
 }
 
-static float ComputeWorldBarrelPitch(Quaternion q_wc, float yaw_rel,
-                                     float pitch_rel)
+static Quaternion ComputeBarrelWorldQuat(Quaternion q_wc, float yaw_rel,
+                                           float pitch_rel)
 {
   Quaternion q_yaw = {
       .w = cosf(0.5f * yaw_rel),
@@ -84,11 +84,27 @@ static float ComputeWorldBarrelPitch(Quaternion q_wc, float yaw_rel,
       .y = sinf(-0.5f * pitch_rel),
       .z = 0.0f,
   };
-  Quaternion q_wg = QuaternionNormalize(
+  return QuaternionNormalize(
       QuaternionMultiply(QuaternionMultiply(q_wc, q_yaw), q_pitch));
+}
+
+static void ExtractBarrelGravityFrame(Quaternion q_wg, float *pitch_world_out,
+                                      float *z_x_out, float *z_z_out)
+{
   float z_x = 2.0f * (q_wg.x * q_wg.z - q_wg.w * q_wg.y);
   float z_z = 1.0f - 2.0f * (q_wg.x * q_wg.x + q_wg.y * q_wg.y);
-  return atan2f(z_x, z_z);
+  if (z_x_out != NULL)
+  {
+    *z_x_out = z_x;
+  }
+  if (z_z_out != NULL)
+  {
+    *z_z_out = z_z;
+  }
+  if (pitch_world_out != NULL)
+  {
+    *pitch_world_out = asinf(MathClamp(z_x, -1.0f, 1.0f));
+  }
 }
 
 static void ClampVectorRadial(float *x, float *y, float max_mag)
@@ -276,6 +292,64 @@ static float ComputeCascadeTorque(PidObject *pos_pid, PidObject *vel_pid,
     PidTrackOutput(vel_pid, clamped - raw_torque, vel_pid->inv_dt);
   }
   return clamped;
+}
+
+static float ComputeCascadeLadrcTorque(PidObject *pos_pid,
+                                       LadrcObject *vel_ladrc,
+                                       float pos_target, float pos_feedback,
+                                       float vel_feedback, float omega_ff,
+                                       float accel_ff_rad_s2, float dist_ff_nm,
+                                       float torque_max)
+{
+  float vel_target = PidCalculate(pos_pid, pos_target, pos_feedback);
+  if (isfinite(omega_ff))
+  {
+    vel_target += omega_ff;
+  }
+  if (pos_pid->output_max > 0.0f)
+  {
+    vel_target =
+        MathClamp(vel_target, -pos_pid->output_max, pos_pid->output_max);
+  }
+  float ref_dot = isfinite(accel_ff_rad_s2) ? accel_ff_rad_s2 : 0.0f;
+  float dist_ff = isfinite(dist_ff_nm) ? dist_ff_nm : 0.0f;
+  float raw_torque = LadrcCalculateFull(vel_ladrc, vel_target, ref_dot, 0.0f,
+                                        dist_ff, vel_feedback);
+  float limit = (isfinite(torque_max) && torque_max > 0.0f) ? torque_max : 0.0f;
+  float clamped = MathClamp(raw_torque, -limit, limit);
+  if (clamped != raw_torque)
+  {
+    LadrcTrackTotalOutput(vel_ladrc, clamped);
+  }
+  return clamped;
+}
+
+static bool InitGimbalAxisLadrc(LadrcObject *ladrc,
+                                const DjiMotorLadrcConfig *cfg,
+                                float default_w0, float default_wc,
+                                float default_b0, float torque_max)
+{
+  float w0 = (cfg != NULL && isfinite(cfg->omega_0) && cfg->omega_0 > 0.0f)
+                 ? cfg->omega_0
+                 : default_w0;
+  float wc = (cfg != NULL && isfinite(cfg->omega_c) && cfg->omega_c > 0.0f)
+                 ? cfg->omega_c
+                 : default_wc;
+  float b0 = (cfg != NULL && isfinite(cfg->b0) && cfg->b0 > 0.0f) ? cfg->b0
+                                                                   : default_b0;
+  float period_s =
+      (cfg != NULL && cfg->period_ms > 0U) ? ((float)cfg->period_ms * 0.001f)
+                                           : 0.001f;
+  float limit = (isfinite(torque_max) && torque_max > 0.0f) ? torque_max : 6.0f;
+
+  LadrcConfig lcfg;
+  LadrcConfigInit(&lcfg, kLadrcOrder1st, w0, wc, b0, period_s, limit);
+  if (!LadrcInit(ladrc, &lcfg))
+  {
+    return false;
+  }
+  (void)AppTaskBindPeriod(kAppTaskGimbal, LadrcPeriodCallback, ladrc);
+  return true;
 }
 
 /**
@@ -493,6 +567,26 @@ bool RobotCtrlInit(RobotSystem *sys, const AppChassisConfig *chassis_cfg,
            sys->tuning.gimbal.yaw_td_h);
   TdNlInit(&sys->pitch_td, sys->tuning.gimbal.pitch_td_r,
            sys->tuning.gimbal.pitch_td_h);
+
+  if (!InitGimbalAxisLadrc(&sys->yaw_vel_ladrc,
+                           &sys->tuning.gimbal.yaw_vel_ladrc, 60.0f, 15.0f,
+                           25.0f, sys->tuning.gimbal.yaw_torque_max) ||
+      !InitGimbalAxisLadrc(&sys->pitch_vel_ladrc,
+                           &sys->tuning.gimbal.pitch_vel_ladrc, 60.0f, 14.0f,
+                           25.0f, sys->tuning.gimbal.pitch_torque_max))
+  {
+    return false;
+  }
+
+  sys->barrel_world_quat =
+      (Quaternion){.w = 1.0f, .x = 0.0f, .y = 0.0f, .z = 0.0f};
+  float def_speed = sys->tuning.vision.default_bullet_speed;
+  sys->cached_bullet_speed =
+      (isfinite(def_speed) && def_speed > 8.0f && def_speed < 40.0f)
+          ? def_speed
+          : 15.5f;
+  MotionTrajectoryReset(&sys->dial_traj, 0.0f,
+                        sys->tuning.shoot.dial_shot_duration_s);
 
   sys->initialized = true;
   return true;
@@ -839,6 +933,8 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
       cmd.yaw_delta = 0.0f;
       cmd.pitch_delta = 0.0f;
     }
+    cmd.vision_aim_req = (rc_snap.mouse.r != 0U) && sys->tuning.vision.enabled;
+    cmd.vision_mode_req = cmd.vision_aim_req ? 1U : 0U;
 
     cmd.friction_enabled = sys->kb_friction_on;
     if (rc_snap.mouse.l == 0U)
@@ -917,6 +1013,88 @@ void RobotCtrlStepManager(RobotSystem *sys, RefereeObject *referee,
   }
 }
 
+void RobotCtrlUpdateVisionCommand(RobotSystem *sys,
+                                  const RobotVisionCommand *cmd)
+{
+  if (sys == NULL || !sys->initialized)
+  {
+    return;
+  }
+
+  RobotVisionCommand safe = {0};
+  if (cmd != NULL && cmd->valid && cmd->mode <= 2U &&
+      isfinite(cmd->yaw) && isfinite(cmd->yaw_velocity) &&
+      isfinite(cmd->yaw_acceleration) && isfinite(cmd->pitch) &&
+      isfinite(cmd->pitch_velocity) && isfinite(cmd->pitch_acceleration))
+  {
+    safe = *cmd;
+  }
+
+  uint32_t primask = BspEnterCritical();
+  sys->vision_cmd = safe;
+  BspExitCritical(primask);
+}
+
+bool RobotCtrlBuildVisionState(RobotSystem *sys, const RefereeObject *referee,
+                               RobotVisionUplinkState *out)
+{
+  if (sys == NULL || !sys->initialized || out == NULL)
+  {
+    return false;
+  }
+
+  Quaternion q_wg = {.w = 1.0f, .x = 0.0f, .y = 0.0f, .z = 0.0f};
+  float yaw = 0.0f;
+  float yaw_vel = 0.0f;
+  float pitch = 0.0f;
+  float pitch_vel = 0.0f;
+  float bullet_speed = 15.5f;
+  uint16_t bullet_count = 0U;
+  uint8_t mode = 0U;
+  bool is_42mm = true;
+
+  uint32_t primask = BspEnterCritical();
+  q_wg = sys->barrel_world_quat;
+  yaw = sys->yaw_world_angle;
+  yaw_vel = sys->yaw_world_omega;
+  pitch = sys->pitch_world_angle;
+  pitch_vel = sys->pitch_world_omega;
+  bullet_speed = sys->cached_bullet_speed;
+  bullet_count = sys->shot_bullet_count;
+  mode = sys->input.vision_mode_req;
+  is_42mm = sys->tuning.shoot.is_42mm_shooter;
+  BspExitCritical(primask);
+
+  if (referee != NULL && PeripheralIsOnline(&referee->guard))
+  {
+    RefereeShootData sdata = {0};
+    if (RefereeGetShootData(referee, &sdata) &&
+        isfinite(sdata.initial_speed) && sdata.initial_speed > 8.0f &&
+        sdata.initial_speed < 40.0f &&
+        (!is_42mm || sdata.bullet_type == 2U || sdata.bullet_type == 0U))
+    {
+      bullet_speed = sdata.initial_speed;
+      primask = BspEnterCritical();
+      sys->cached_bullet_speed = bullet_speed;
+      BspExitCritical(primask);
+    }
+  }
+
+  q_wg = QuaternionNormalize(q_wg);
+  out->mode = (mode <= 3U) ? mode : 0U;
+  out->q[0] = q_wg.w;
+  out->q[1] = q_wg.x;
+  out->q[2] = q_wg.y;
+  out->q[3] = q_wg.z;
+  out->yaw = isfinite(yaw) ? yaw : 0.0f;
+  out->yaw_velocity = isfinite(yaw_vel) ? yaw_vel : 0.0f;
+  out->pitch = isfinite(pitch) ? pitch : 0.0f;
+  out->pitch_velocity = isfinite(pitch_vel) ? pitch_vel : 0.0f;
+  out->bullet_speed = bullet_speed;
+  out->bullet_count = bullet_count;
+  return true;
+}
+
 void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
 {
   if (sys == NULL || !sys->initialized || !isfinite(dt) || dt <= 0.0f)
@@ -926,12 +1104,14 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
 
   RobotInputCommand input = {0};
   RobotImuSnapshot imu = {0};
+  RobotVisionCommand vision = {0};
   bool gimbal_power_on = true;
   uint32_t clear_seq = 0U;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
   imu = sys->imu;
+  vision = sys->vision_cmd;
   gimbal_power_on = sys->gimbal_power_on;
   clear_seq = sys->clear_fault_seq;
   BspExitCritical(primask);
@@ -956,12 +1136,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   bool yaw_rel_valid =
       yaw_snap.angle_initialized && StateIsReady(yaw_snap.guard_state);
 
-  primask = BspEnterCritical();
-  sys->yaw_rel_angle = yaw_rel;
-  sys->yaw_rel_valid = yaw_rel_valid;
-  BspExitCritical(primask);
-
   const AppGimbalControlConfig *gcfg = &sys->tuning.gimbal;
+  const AppVisionControlConfig *vcfg = &sys->tuning.vision;
   float yaw_temp = fmaxf(yaw_snap.temperature_mos, yaw_snap.temperature_rotor);
   float pitch_temp =
       fmaxf(pitch_snap.temperature_mos, pitch_snap.temperature_rotor);
@@ -984,31 +1160,57 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   float yaw_omega_fb =
       use_imu ? (imu.chassis_yaw_rate + yaw_rel_omega) : yaw_rel_omega;
 
-  float pitch_gravity_angle = pitch_rel;
-  if (gcfg->use_imu_pitch_gravity_comp && imu.valid && yaw_rel_valid)
+  Quaternion q_id = {.w = 1.0f, .x = 0.0f, .y = 0.0f, .z = 0.0f};
+  Quaternion q_wg = ComputeBarrelWorldQuat(imu.valid ? imu.chassis_quat : q_id,
+                                           yaw_rel, pitch_rel);
+  float grav_z_x = 0.0f;
+  float grav_z_z = 1.0f;
+  float pitch_world = pitch_rel;
+  bool use_3d_gravity =
+      gcfg->use_imu_pitch_gravity_comp && imu.valid && yaw_rel_valid;
+  if (use_3d_gravity)
   {
-    float world_pitch =
-        ComputeWorldBarrelPitch(imu.chassis_quat, yaw_rel, pitch_rel);
-    if (isfinite(world_pitch))
+    float w_pitch = 0.0f;
+    ExtractBarrelGravityFrame(q_wg, &w_pitch, &grav_z_x, &grav_z_z);
+    if (isfinite(w_pitch) && isfinite(grav_z_x) && isfinite(grav_z_z))
     {
-      pitch_gravity_angle = world_pitch;
+      pitch_world = w_pitch;
+    }
+    else
+    {
+      use_3d_gravity = false;
     }
   }
-  sys->pitch_world_angle = pitch_gravity_angle;
+
+  primask = BspEnterCritical();
+  sys->yaw_rel_angle = yaw_rel;
+  sys->yaw_rel_valid = yaw_rel_valid;
+  sys->barrel_world_quat = q_wg;
+  sys->yaw_world_angle = yaw_fb;
+  sys->yaw_world_omega = yaw_omega_fb;
+  sys->pitch_world_angle = pitch_world;
+  sys->pitch_world_omega = pitch_rel_omega;
+  BspExitCritical(primask);
 
   if (!active)
   {
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
+    LadrcReset(&sys->yaw_vel_ladrc);
+    LadrcReset(&sys->pitch_vel_ladrc);
     GimbalFeedforwardReset(&sys->yaw_ff);
     GimbalFeedforwardReset(&sys->pitch_ff);
     ResetTdNlState(&sys->yaw_td, yaw_fb);
     ResetTdNlState(&sys->pitch_td, pitch_rel);
     sys->gimbal_active = false;
     sys->gimbal_targets_inited = false;
+    sys->vision_controlling = false;
     sys->yaw_using_imu = use_imu;
     sys->yaw_torque_cmd = 0.0f;
     sys->pitch_torque_cmd = 0.0f;
+    primask = BspEnterCritical();
+    sys->vision_fire_freq_hz = 0.0f;
+    BspExitCritical(primask);
 
     (void)ServiceDmMotor(sys, &sys->yaw_motor, &sys->yaw_tx,
                          (void *)sys->motor_map.gimbal_yaw.hfdcan, false,
@@ -1031,85 +1233,207 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     }
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
+    LadrcReset(&sys->yaw_vel_ladrc);
+    LadrcReset(&sys->pitch_vel_ladrc);
     ResetTdNlState(&sys->yaw_td, sys->yaw_target);
     ResetTdNlState(&sys->pitch_td, sys->pitch_target);
     sys->gimbal_targets_inited = true;
     sys->yaw_using_imu = use_imu;
+    sys->vision_controlling = false;
   }
   else if (sys->yaw_using_imu != use_imu)
   {
     sys->yaw_target = yaw_fb;
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
+    LadrcReset(&sys->yaw_vel_ladrc);
     ResetTdNlState(&sys->yaw_td, sys->yaw_target);
     sys->yaw_using_imu = use_imu;
   }
 
-  float prev_yaw_target = sys->yaw_target;
-  float prev_pitch_target = sys->pitch_target;
-
-  if (isfinite(input.yaw_delta))
-  {
-    sys->yaw_target += input.yaw_delta;
-  }
-  if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
-  {
-    sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
-                                sys->gimbal_cfg.yaw_max);
-  }
-  if (isfinite(input.pitch_delta))
-  {
-    sys->pitch_target += input.pitch_delta;
-  }
-  if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
-  {
-    sys->pitch_target = MathClamp(sys->pitch_target, sys->gimbal_cfg.pitch_min,
-                                  sys->gimbal_cfg.pitch_max);
-  }
-
+  bool vision_takeover = vcfg->enabled && input.vision_aim_req && vision.valid &&
+                         (vision.mode == 1U || vision.mode == 2U);
   float yaw_pos_ref = sys->yaw_target;
-  float yaw_ref_omega = (sys->yaw_target - prev_yaw_target) / dt;
-  if (sys->yaw_td.r > 0.0f && sys->yaw_td.h > 0.0f)
+  float yaw_ref_omega = 0.0f;
+  float yaw_ref_accel = 0.0f;
+  float pitch_pos_ref = sys->pitch_target;
+  float pitch_ref_omega = 0.0f;
+  float pitch_ref_accel = 0.0f;
+  float vision_fire_freq = 0.0f;
+
+  if (vision_takeover)
   {
-    TdNlUpdate(&sys->yaw_td, sys->yaw_target, dt);
-    yaw_pos_ref = sys->yaw_td.x1;
-    yaw_ref_omega = sys->yaw_td.x2;
+    float yaw_err = MathWrapPi(vision.yaw - yaw_fb);
+    sys->yaw_target = yaw_fb + yaw_err;
+    if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+    {
+      sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
+                                  sys->gimbal_cfg.yaw_max);
+    }
+
+    float pitch_offset = pitch_world - pitch_rel;
+    sys->pitch_target = vision.pitch - pitch_offset;
+    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+    {
+      sys->pitch_target = MathClamp(sys->pitch_target, sys->gimbal_cfg.pitch_min,
+                                    sys->gimbal_cfg.pitch_max);
+    }
+
+    yaw_pos_ref = sys->yaw_target;
+    yaw_ref_omega = vision.yaw_velocity;
+    yaw_ref_accel =
+        (vcfg->max_yaw_accel_ff > 0.0f)
+            ? MathClamp(vision.yaw_acceleration, -vcfg->max_yaw_accel_ff,
+                        vcfg->max_yaw_accel_ff)
+            : vision.yaw_acceleration;
+    sys->yaw_td.x1 = sys->yaw_target;
+    sys->yaw_td.x2 = yaw_ref_omega;
+
+    pitch_pos_ref = sys->pitch_target;
+    pitch_ref_omega = vision.pitch_velocity;
+    pitch_ref_accel =
+        (vcfg->max_pitch_accel_ff > 0.0f)
+            ? MathClamp(vision.pitch_acceleration, -vcfg->max_pitch_accel_ff,
+                        vcfg->max_pitch_accel_ff)
+            : vision.pitch_acceleration;
+    sys->pitch_td.x1 = sys->pitch_target;
+    sys->pitch_td.x2 = pitch_ref_omega;
+
+    if (vision.mode == 2U && vcfg->allow_auto_fire)
+    {
+      float max_freq = (sys->shoot_cfg.max_frequency > 0.0f)
+                           ? sys->shoot_cfg.max_frequency
+                           : 1.0f;
+      if (vision.fire_rate_hz == 0U)
+      {
+        vision_fire_freq = max_freq;
+      }
+      else
+      {
+        float req = (float)vision.fire_rate_hz;
+        vision_fire_freq = (req < max_freq) ? req : max_freq;
+      }
+    }
+    sys->vision_controlling = true;
   }
-  if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+  else
   {
-    yaw_pos_ref = MathClamp(yaw_pos_ref, sys->gimbal_cfg.yaw_min,
-                            sys->gimbal_cfg.yaw_max);
+    if (sys->vision_controlling)
+    {
+      sys->yaw_target = yaw_fb;
+      sys->pitch_target =
+          (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+              ? MathClamp(pitch_rel, sys->gimbal_cfg.pitch_min,
+                          sys->gimbal_cfg.pitch_max)
+              : pitch_rel;
+      ResetTdNlState(&sys->yaw_td, sys->yaw_target);
+      ResetTdNlState(&sys->pitch_td, sys->pitch_target);
+      sys->vision_controlling = false;
+    }
+
+    float prev_yaw_target = sys->yaw_target;
+    float prev_pitch_target = sys->pitch_target;
+
+    if (isfinite(input.yaw_delta))
+    {
+      sys->yaw_target += input.yaw_delta;
+    }
+    if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+    {
+      sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
+                                  sys->gimbal_cfg.yaw_max);
+    }
+    if (isfinite(input.pitch_delta))
+    {
+      sys->pitch_target += input.pitch_delta;
+    }
+    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+    {
+      sys->pitch_target = MathClamp(sys->pitch_target, sys->gimbal_cfg.pitch_min,
+                                    sys->gimbal_cfg.pitch_max);
+    }
+
+    yaw_pos_ref = sys->yaw_target;
+    yaw_ref_omega = (sys->yaw_target - prev_yaw_target) / dt;
+    if (sys->yaw_td.r > 0.0f && sys->yaw_td.h > 0.0f)
+    {
+      TdNlUpdate(&sys->yaw_td, sys->yaw_target, dt);
+      yaw_pos_ref = sys->yaw_td.x1;
+      yaw_ref_omega = sys->yaw_td.x2;
+    }
+    if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+    {
+      yaw_pos_ref = MathClamp(yaw_pos_ref, sys->gimbal_cfg.yaw_min,
+                              sys->gimbal_cfg.yaw_max);
+    }
+
+    pitch_pos_ref = sys->pitch_target;
+    pitch_ref_omega = (sys->pitch_target - prev_pitch_target) / dt;
+    if (sys->pitch_td.r > 0.0f && sys->pitch_td.h > 0.0f)
+    {
+      TdNlUpdate(&sys->pitch_td, sys->pitch_target, dt);
+      pitch_pos_ref = sys->pitch_td.x1;
+      pitch_ref_omega = sys->pitch_td.x2;
+    }
+    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+    {
+      pitch_pos_ref = MathClamp(pitch_pos_ref, sys->gimbal_cfg.pitch_min,
+                                sys->gimbal_cfg.pitch_max);
+    }
   }
 
-  float pitch_pos_ref = sys->pitch_target;
-  float pitch_ref_omega = (sys->pitch_target - prev_pitch_target) / dt;
-  if (sys->pitch_td.r > 0.0f && sys->pitch_td.h > 0.0f)
-  {
-    TdNlUpdate(&sys->pitch_td, sys->pitch_target, dt);
-    pitch_pos_ref = sys->pitch_td.x1;
-    pitch_ref_omega = sys->pitch_td.x2;
-  }
-  if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
-  {
-    pitch_pos_ref = MathClamp(pitch_pos_ref, sys->gimbal_cfg.pitch_min,
-                              sys->gimbal_cfg.pitch_max);
-  }
+  primask = BspEnterCritical();
+  sys->vision_fire_freq_hz = vision_fire_freq;
+  BspExitCritical(primask);
 
   GimbalFeedforwardOutput yaw_ff_out = GimbalFeedforwardCalculate(
-      &sys->yaw_ff, yaw_ref_omega, 0.0f, yaw_rel, dt);
+      &sys->yaw_ff, yaw_ref_omega, yaw_ref_accel, yaw_rel, dt);
   GimbalFeedforwardOutput pitch_ff_out = GimbalFeedforwardCalculate(
-      &sys->pitch_ff, pitch_ref_omega, 0.0f, pitch_gravity_angle, dt);
+      &sys->pitch_ff, pitch_ref_omega, pitch_ref_accel, pitch_rel, dt);
+
+  if (use_3d_gravity && sys->pitch_ff.config.enabled &&
+      sys->pitch_ff.config.enable_gravity_ff)
+  {
+    float z0 = isfinite(sys->pitch_ff.config.gravity_zero_angle)
+                   ? sys->pitch_ff.config.gravity_zero_angle
+                   : 0.0f;
+    float kg = isfinite(sys->pitch_ff.config.kg_gravity)
+                   ? sys->pitch_ff.config.kg_gravity
+                   : 0.0f;
+    float grav_2d = kg * cosf(pitch_rel + z0);
+    // 精确三维重力切向投影：消除侧坡 (roll != 0) 下 atan2f 丢失的 cos(roll) 衰减因子
+    float grav_3d = kg * (cosf(z0) * grav_z_z - sinf(z0) * grav_z_x);
+    pitch_ff_out.dist_ff += (grav_3d - grav_2d);
+    float total_ff = pitch_ff_out.accel_ff + pitch_ff_out.dist_ff;
+    if (sys->pitch_ff.config.output_ff_limit > 0.0f)
+    {
+      total_ff = MathClamp(total_ff, -sys->pitch_ff.config.output_ff_limit,
+                           sys->pitch_ff.config.output_ff_limit);
+    }
+    pitch_ff_out.output_ff = total_ff;
+  }
 
   float yaw_torque = 0.0f;
   if (StateIsEnabled(yaw_snap.guard_state))
   {
-    yaw_torque = ComputeCascadeTorque(
-        &sys->yaw_pos_pid, &sys->yaw_vel_pid, yaw_pos_ref, yaw_fb,
-        yaw_omega_fb, yaw_ff_out.omega_ff, yaw_ff_out.output_ff,
-        yaw_torque_limit);
+    if (gcfg->use_ladrc_vel_loop)
+    {
+      yaw_torque = ComputeCascadeLadrcTorque(
+          &sys->yaw_pos_pid, &sys->yaw_vel_ladrc, yaw_pos_ref, yaw_fb,
+          yaw_omega_fb, yaw_ff_out.omega_ff, yaw_ref_accel, yaw_ff_out.dist_ff,
+          yaw_torque_limit);
+    }
+    else
+    {
+      yaw_torque = ComputeCascadeTorque(
+          &sys->yaw_pos_pid, &sys->yaw_vel_pid, yaw_pos_ref, yaw_fb,
+          yaw_omega_fb, yaw_ff_out.omega_ff, yaw_ff_out.output_ff,
+          yaw_torque_limit);
+    }
   }
   else
   {
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
+    LadrcReset(&sys->yaw_vel_ladrc);
     GimbalFeedforwardReset(&sys->yaw_ff);
     sys->yaw_target = yaw_fb;
     ResetTdNlState(&sys->yaw_td, sys->yaw_target);
@@ -1118,14 +1442,25 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   float pitch_torque = 0.0f;
   if (StateIsEnabled(pitch_snap.guard_state))
   {
-    pitch_torque = ComputeCascadeTorque(
-        &sys->pitch_pos_pid, &sys->pitch_vel_pid, pitch_pos_ref, pitch_rel,
-        pitch_rel_omega, pitch_ff_out.omega_ff, pitch_ff_out.output_ff,
-        pitch_torque_limit);
+    if (gcfg->use_ladrc_vel_loop)
+    {
+      pitch_torque = ComputeCascadeLadrcTorque(
+          &sys->pitch_pos_pid, &sys->pitch_vel_ladrc, pitch_pos_ref, pitch_rel,
+          pitch_rel_omega, pitch_ff_out.omega_ff, pitch_ref_accel,
+          pitch_ff_out.dist_ff, pitch_torque_limit);
+    }
+    else
+    {
+      pitch_torque = ComputeCascadeTorque(
+          &sys->pitch_pos_pid, &sys->pitch_vel_pid, pitch_pos_ref, pitch_rel,
+          pitch_rel_omega, pitch_ff_out.omega_ff, pitch_ff_out.output_ff,
+          pitch_torque_limit);
+    }
   }
   else
   {
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
+    LadrcReset(&sys->pitch_vel_ladrc);
     GimbalFeedforwardReset(&sys->pitch_ff);
     sys->pitch_target =
         (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
@@ -1571,6 +1906,8 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   if (!active)
   {
     ResetCascadePid(&sys->dial_pos_pid, &sys->dial_vel_pid);
+    MotionTrajectoryReset(&sys->dial_traj, dial_angle,
+                          scfg->dial_shot_duration_s);
     sys->dial_target_inited = false;
     sys->dial_state = kRobotDialIdle;
     sys->jam_timer_active = false;
@@ -1593,6 +1930,8 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     if (!sys->shoot_active || !sys->dial_target_inited)
     {
       sys->dial_target_angle = dial_angle;
+      MotionTrajectoryReset(&sys->dial_traj, sys->dial_target_angle,
+                            scfg->dial_shot_duration_s);
       sys->dial_target_inited = true;
       sys->dial_state = kRobotDialIdle;
       sys->jam_timer_active = false;
@@ -1600,6 +1939,11 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
       sys->dial_shot_in_progress = false;
       ResetCascadePid(&sys->dial_pos_pid, &sys->dial_vel_pid);
     }
+
+    float vision_fire_freq = 0.0f;
+    primask = BspEnterCritical();
+    vision_fire_freq = sys->vision_fire_freq_hz;
+    BspExitCritical(primask);
 
     bool heat_ok = IsShooterHeatAllowed(sys, referee);
     float feed_step = fabsf(sys->shoot_cfg.feed_angle);
@@ -1610,6 +1954,19 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     if (burst_period_ms == 0U)
     {
       burst_period_ms = 1U;
+    }
+    uint32_t auto_period_ms = burst_period_ms;
+    if (!input.fire_burst_hold && vision_fire_freq > 0.0f)
+    {
+      auto_period_ms = (uint32_t)(1000.0f / vision_fire_freq);
+      if (auto_period_ms < burst_period_ms)
+      {
+        auto_period_ms = burst_period_ms;
+      }
+      if (auto_period_ms == 0U)
+      {
+        auto_period_ms = 1U;
+      }
     }
 
     if (input.fire_single_pulse && !sys->dial_jam_locked)
@@ -1634,6 +1991,8 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
       {
         sys->dial_state = kRobotDialIdle;
         sys->dial_target_angle = dial_angle;
+        MotionTrajectoryReset(&sys->dial_traj, sys->dial_target_angle,
+                              scfg->dial_shot_duration_s);
         sys->jam_timer_active = false;
       }
     }
@@ -1656,6 +2015,8 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
         sys->dial_state = kRobotDialUnjamming;
         sys->unjam_start_ms = now_ms;
         sys->dial_target_angle = dial_angle - scfg->unjam_reverse_angle;
+        MotionTrajectoryReset(&sys->dial_traj, sys->dial_target_angle,
+                              scfg->dial_shot_duration_s);
         sys->jam_timer_active = false;
       }
       else if (!sys->dial_jam_locked)
@@ -1668,16 +2029,22 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
             sys->last_burst_shot_ms = now_ms;
             sys->single_fire_pending = false;
             sys->dial_shot_in_progress = true;
+            primask = BspEnterCritical();
+            sys->shot_bullet_count++;
+            BspExitCritical(primask);
           }
-          else if (input.fire_burst_hold &&
+          else if ((input.fire_burst_hold || vision_fire_freq > 0.0f) &&
                    (uint32_t)(now_ms - sys->last_burst_shot_ms) >=
-                       burst_period_ms &&
+                       auto_period_ms &&
                    fabsf(sys->dial_target_angle - dial_angle) <
                        0.5f * feed_step)
           {
             sys->dial_target_angle += feed_step;
             sys->last_burst_shot_ms = now_ms;
             sys->dial_shot_in_progress = true;
+            primask = BspEnterCritical();
+            sys->shot_bullet_count++;
+            BspExitCritical(primask);
           }
         }
         if (scfg->single_fire_window_ms == 0U)
@@ -1718,6 +2085,8 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
               sys->unjam_start_ms = now_ms;
               sys->dial_target_angle = dial_angle - scfg->unjam_reverse_angle;
             }
+            MotionTrajectoryReset(&sys->dial_traj, sys->dial_target_angle,
+                                  scfg->dial_shot_duration_s);
           }
         }
         else
@@ -1730,16 +2099,30 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
         sys->single_fire_pending = false;
         sys->jam_timer_active = false;
         sys->dial_target_angle = dial_angle;
+        MotionTrajectoryReset(&sys->dial_traj, sys->dial_target_angle,
+                              scfg->dial_shot_duration_s);
       }
     }
 
+    float dial_pos_ref = sys->dial_target_angle;
+    float dial_vel_ff = 0.0f;
+    if (scfg->dial_shot_duration_s > 0.0f)
+    {
+      sys->dial_traj.duration = scfg->dial_shot_duration_s;
+      MotionTrajectoryUpdate(&sys->dial_traj, sys->dial_target_angle, dt);
+      dial_pos_ref = sys->dial_traj.position;
+      dial_vel_ff = sys->dial_traj.velocity;
+    }
+
     dial_torque = ComputeCascadeTorque(
-        &sys->dial_pos_pid, &sys->dial_vel_pid, sys->dial_target_angle,
-        dial_angle, dial_omega, 0.0f, 0.0f, dial_torque_limit);
+        &sys->dial_pos_pid, &sys->dial_vel_pid, dial_pos_ref, dial_angle,
+        dial_omega, dial_vel_ff, 0.0f, dial_torque_limit);
   }
   else
   {
     ResetCascadePid(&sys->dial_pos_pid, &sys->dial_vel_pid);
+    MotionTrajectoryReset(&sys->dial_traj, dial_angle,
+                          scfg->dial_shot_duration_s);
     sys->dial_target_inited = false;
     sys->jam_timer_active = false;
     sys->single_fire_pending = false;

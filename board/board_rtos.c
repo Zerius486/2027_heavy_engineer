@@ -20,14 +20,14 @@ const osThreadAttr_t Gimbal_attributes = {
 osThreadId_t ChassisHandle;
 const osThreadAttr_t Chassis_attributes = {
   .name = "Chassis",
-  .stack_size = 512 * 4,
+  .stack_size = 1024 * 4,
   .priority = (osPriority_t)osPriorityNormal,
 };
 
 osThreadId_t ShootHandle;
 const osThreadAttr_t Shoot_attributes = {
   .name = "Shoot",
-  .stack_size = 512 * 4,
+  .stack_size = 1024 * 4,
   .priority = (osPriority_t)osPriorityNormal,
 };
 
