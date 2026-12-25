@@ -184,6 +184,7 @@ typedef struct
   float yaw_world_omega;           // 云台世界系 Yaw 角速度（rad/s）
   float pitch_world_omega;         // 云台 Pitch 角速度（rad/s）
   float yaw_est_power_w;           // Yaw DM4310 本拍在底盘 24V 口的估算电功率（W）
+  float dial_est_power_w;          // 拨弹盘 DM4310 本拍在底盘 24V 口的估算电功率（W）
   float cached_bullet_speed;       // 最近有效 42mm 弹速（m/s）
   uint16_t shot_bullet_count;      // 累计拨弹计数
 
@@ -248,6 +249,8 @@ typedef struct
   uint32_t jam_start_ms;
   uint32_t unjam_start_ms;
   float shoot_max_temp_c;
+  bool friction_active;
+  bool dial_active;
   bool shoot_active;
 } RobotSystem;
 

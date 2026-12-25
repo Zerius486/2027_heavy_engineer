@@ -379,6 +379,9 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
   };
   tuning->shoot.dial_torque_max = 6.0f;
   tuning->shoot.dial_shot_duration_s = 0.0f;
+  tuning->shoot.dial_powered_by_chassis = true;
+  tuning->shoot.dial_power_model =
+      (PowerMotorModel){1.15f, 1.0f, 0.025f, 1.5f};
   tuning->shoot.jam_angle_err_rad = 0.15f;
   tuning->shoot.jam_omega_thresh = 0.3f;
   tuning->shoot.jam_torque_thresh = 3.5f;
@@ -1298,10 +1301,11 @@ static void TestRefereePowerPortGating(void)
   assert(g_test_robot.shoot_active);
   assert(NearF(g_test_robot.dial_target_angle, 0.50f, 1e-3f));
 
-  /* Cut chassis 24V only (gimbal=1): Yaw must disable while Pitch stays active */
+  /* Cut chassis 24V only (gimbal=1, shooter=1): Chassis + Yaw + Dial disable; Pitch + Friction stay active */
   HostAdvanceTick(10U);
   rstate.power_management_chassis_output = 0U;
   rstate.power_management_gimbal_output = 1U;
+  rstate.power_management_shooter_output = 1U;
   FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
   FeedAllMotorsNormal(0.0f, 0.45f, 0.25f, fric_rpm, 0.50f, 0.0f);
   FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
@@ -1309,30 +1313,45 @@ static void TestRefereePowerPortGating(void)
   RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
   RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
   RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
   assert(!g_test_robot.chassis_active);
   assert(!g_test_robot.yaw_active);
   assert(g_test_robot.pitch_active);
+  assert(g_test_robot.friction_active);
+  assert(!g_test_robot.dial_active);
+  assert(g_test_robot.shoot_active);
   assert(NearF(g_test_robot.yaw_est_power_w, 0.0f, 1e-6f));
+  assert(NearF(g_test_robot.dial_est_power_w, 0.0f, 1e-6f));
   assert(IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandDisable));
+  assert(IsDmSpecialCmd(s_can_log.dm_dial.data, kDmMotorCommandDisable));
   assert(!IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandDisable));
 
-  /* Cut gimbal 24V only (chassis=1): Pitch must disable while Yaw stays active & re-anchors */
+  /* Cut gimbal & shooter 24V only (chassis=1): Pitch + Friction disable; Yaw + Dial stay active & re-anchor */
   HostAdvanceTick(10U);
   rstate.power_management_chassis_output = 1U;
   rstate.power_management_gimbal_output = 0U;
+  rstate.power_management_shooter_output = 0U;
   FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
-  FeedAllMotorsNormal(0.0f, 0.60f, 0.15f, fric_rpm, 0.50f, 0.0f);
+  FeedAllMotorsNormal(0.0f, 0.60f, 0.15f, fric_rpm, 0.75f, 0.0f);
   FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
   RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
   RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
   RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
   HostAdvanceTick(1U);
   RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
   assert(g_test_robot.yaw_active);
   assert(!g_test_robot.pitch_active);
+  assert(!g_test_robot.friction_active);
+  assert(g_test_robot.dial_active);
   assert(g_test_robot.yaw_target_inited);
+  assert(g_test_robot.dial_target_inited);
   assert(NearF(g_test_robot.yaw_target, 0.60f, 1e-3f));
+  assert(NearF(g_test_robot.dial_target_angle, 0.75f, 1e-3f));
   assert(IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandDisable));
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 0U) == 0);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 1U) == 0);
 }
 
 static void TestGimbalTdSmoothingAndSoftLimitFf(void)
@@ -1905,6 +1924,97 @@ static void TestChassisYawJointPowerBudget(void)
   assert(fabsf(g_test_robot.yaw_torque_cmd) <= 4.05f);
   assert(g_test_robot.yaw_est_power_w <= 20.0f + 1e-2f);
   assert(isfinite(g_test_robot.yaw_vel_ladrc.z2));
+
+  /* 3. Three-way joint budgeting (Yaw + Dial + 4x M3508) under 50 W budget */
+  SetupRobot();
+  HostSetTick(100U);
+  float fric_rpm = RadSToRpm(650.0f);
+  rstate.chassis_power_limit = 50U;
+  rstate.shooter_barrel_heat_limit = 200U;
+  pheat.buffer_energy = 40U;
+  pheat.shooter_42mm_barrel_heat = 0U;
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+
+  for (int i = 0; i < 4; ++i)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+
+  /* Trigger a single shot and hold dial behind target while Yaw spins & chassis drives */
+  for (int step = 0; step < 15; ++step)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+    uint8_t rx_yaw[8];
+    uint8_t rx_dial[8];
+    BuildDmRxFrame(0x11U, 1U, 0.0f, 4.0f, 0.0f, rx_yaw);
+    BuildDmRxFrame(0x13U, 1U, 0.0f, 0.0f, 0.0f, rx_dial);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, rx_yaw);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x13U, rx_dial);
+    FeedDt7(660, 0, 0, 660, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.yaw_est_power_w > 5.0f);
+  assert(g_test_robot.dial_est_power_w > 3.0f);
+  assert(NearF(g_test_robot.last_power_budget_w, 50.0f, 1e-3f));
+  assert(NearF(g_test_robot.last_wheels_power_budget_w,
+               fmaxf(0.0f, g_test_robot.last_power_budget_w -
+                               g_test_robot.yaw_est_power_w -
+                               g_test_robot.dial_est_power_w),
+               1e-3f));
+  assert(g_test_robot.last_chassis_est_power_w <=
+         g_test_robot.last_power_budget_w + 1e-2f);
+
+  /* 4. Extreme low rail budget (20 W) with Yaw + Dial both stalled: Yaw > Dial priority */
+  SetupRobot();
+  HostSetTick(100U);
+  rstate.chassis_power_limit = 20U;
+  rstate.shooter_barrel_heat_limit = 200U;
+  pheat.buffer_energy = 40U;
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+  for (int i = 0; i < 4; ++i)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  for (int step = 0; step < 30; ++step)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+    FeedDt7(660, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.yaw_est_power_w + g_test_robot.dial_est_power_w <=
+         20.0f + 1e-2f);
+  assert(NearF(g_test_robot.last_wheels_power_budget_w,
+               fmaxf(0.0f, 20.0f - g_test_robot.yaw_est_power_w -
+                               g_test_robot.dial_est_power_w),
+               1e-3f));
+  assert(isfinite(g_test_robot.dial_torque_cmd));
+  assert(isfinite(g_test_robot.dial_vel_pid.error_sum));
 }
 
 int main(void)

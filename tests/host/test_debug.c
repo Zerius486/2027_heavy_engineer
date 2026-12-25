@@ -230,6 +230,7 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
   g_robot.last_power_budget_w = 55.0f;
   g_robot.last_chassis_est_power_w = 48.5f;
   g_robot.yaw_est_power_w = 12.25f;
+  g_robot.dial_est_power_w = 6.5f;
   g_referee.power_heat_data.buffer_energy = 37U;
   g_robot.last_allocated_currents[0] = 2.0f;
   g_robot.last_allocated_currents[1] = -3.0f;
@@ -260,9 +261,9 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
                                  1234U, &frame));
   assert(frame.head[0] == 0xAAU && frame.head[1] == 0x55U);
   assert(frame.t_ms == 1234U);
-  assert(sizeof(DebugTelemetryFrame) == 110U);
-  assert(DebugCrc16Modbus((const uint8_t *)&frame, 108U) ==
-         ReadU16Le((const uint8_t *)&frame + 108U));
+  assert(sizeof(DebugTelemetryFrame) == 114U);
+  assert(DebugCrc16Modbus((const uint8_t *)&frame, 112U) ==
+         ReadU16Le((const uint8_t *)&frame + 112U));
 
   uint16_t expected_bits = (uint16_t)(
       kDebugStatusActive | kDebugStatusEstop | kDebugStatusRcOk |
@@ -294,6 +295,7 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
   assert(NearF(frame.chassis_est_power, 48.5f, 1e-5f));
   assert(NearF(frame.yaw_est_power, 12.25f, 1e-5f));
   assert(NearF(frame.ref_buffer_j, 37.0f, 1e-5f));
+  assert(NearF(frame.dial_est_power, 6.5f, 1e-5f));
 
   /* Period gating: default 2 ms (500 Hz) */
   PeripheralManagerClearEmergencyStop();
@@ -306,7 +308,7 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
   HostGetLastUartTx(&tx_data, &tx_len);
   assert(tx_len == sizeof(DebugTelemetryFrame));
   assert(tx_data[0] == 0xAAU && tx_data[1] == 0x55U);
-  assert(DebugCrc16Modbus(tx_data, 108U) == ReadU16Le(&tx_data[108]));
+  assert(DebugCrc16Modbus(tx_data, 112U) == ReadU16Le(&tx_data[112]));
 
   DebugProtocolStats stats;
   DebugProtocolGetStats(&stats);

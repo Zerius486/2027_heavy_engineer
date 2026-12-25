@@ -197,6 +197,8 @@ typedef struct
   PidConfig dial_vel_pid;     // 拨弹盘速度内环 PID（rad/s -> Nm）
   float dial_torque_max;      // 拨弹盘 MIT 输出力矩限幅（Nm）
   float dial_shot_duration_s; // 拨弹盘单发五次轨迹时长（s，<=0 直接阶跃）
+  bool dial_powered_by_chassis;   // 拨弹盘 DM4310 是否接在裁判底盘 24V 供电口
+  PowerMotorModel dial_power_model;// 拨弹盘输出轴力矩域四参数功率模型（u=Nm, omega=rad/s）
 
   float jam_angle_err_rad;   // 卡弹判定角度误差阈值（rad）
   float jam_omega_thresh;    // 卡弹判定角速度上限（rad/s）

@@ -14,8 +14,8 @@
 #include "bsp_stream.h"
 #include "bsp_uart.h"
 
-_Static_assert(sizeof(DebugTelemetryFrame) == 110U,
-               "DebugTelemetryFrame size must be 110 bytes");
+_Static_assert(sizeof(DebugTelemetryFrame) == 114U,
+               "DebugTelemetryFrame size must be 114 bytes");
 _Static_assert(sizeof(DebugRxCommand) == 10U,
                "DebugRxCommand size must be 10 bytes");
 
@@ -821,6 +821,7 @@ bool DebugProtocolBuildFrame(const RobotSystem *sys, const Bmi088Object *imu,
   float power_budget = 0.0f;
   float chassis_est_power = 0.0f;
   float yaw_est_power = 0.0f;
+  float dial_est_power = 0.0f;
   float fallback_buffer = 60.0f;
   float chassis_cur_sum = 0.0f;
   bool use_imu_yaw_comp = false;
@@ -834,6 +835,7 @@ bool DebugProtocolBuildFrame(const RobotSystem *sys, const Bmi088Object *imu,
   power_budget = sys->last_power_budget_w;
   chassis_est_power = sys->last_chassis_est_power_w;
   yaw_est_power = sys->yaw_est_power_w;
+  dial_est_power = sys->dial_est_power_w;
   fallback_buffer = sys->tuning.chassis.fallback_buffer_energy;
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
@@ -1047,6 +1049,7 @@ bool DebugProtocolBuildFrame(const RobotSystem *sys, const Bmi088Object *imu,
   out->chassis_est_power = SanitizeFloat(chassis_est_power);
   out->yaw_est_power = SanitizeFloat(yaw_est_power);
   out->ref_buffer_j = SanitizeFloat(ref_buffer_j);
+  out->dial_est_power = SanitizeFloat(dial_est_power);
 
   uint8_t *raw = (uint8_t *)out;
   const uint16_t crc_offset = (uint16_t)(sizeof(DebugTelemetryFrame) - 2U);

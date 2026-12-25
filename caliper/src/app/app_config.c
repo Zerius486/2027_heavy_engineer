@@ -371,6 +371,15 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .dial_torque_max = 6.0f,
             .dial_shot_duration_s = 0.05f,
+            .dial_powered_by_chassis = true,
+            // 与 Yaw 同型号 DM4310，复用实测换算的输出轴力矩域功率模型初值
+            .dial_power_model =
+                {
+                    .copper_loss = 1.15f,
+                    .torque_constant = 1.0f,
+                    .iron_loss = 0.025f,
+                    .idle_loss = 1.5f,
+                },
             .jam_angle_err_rad = 0.15f,
             .jam_omega_thresh = 0.3f,
             .jam_torque_thresh = 3.5f,

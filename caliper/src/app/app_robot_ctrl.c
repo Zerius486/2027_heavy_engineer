@@ -375,6 +375,7 @@ static bool ServiceDmMotor(RobotSystem *sys, DmMotor *motor,
   if (state == kPeripheralStateFault)
   {
     tracker->was_enabled = false;
+    tracker->has_enable_tx = false;
     if (clear_fault_req || !tracker->has_clear_tx ||
         (uint32_t)(now_ms - tracker->last_clear_err_ms) >=
             gcfg->dm_clear_err_retry_ms)
@@ -392,6 +393,7 @@ static bool ServiceDmMotor(RobotSystem *sys, DmMotor *motor,
       state == kPeripheralStateOffline)
   {
     tracker->was_enabled = false;
+    tracker->has_enable_tx = false;
     if (!tracker->has_probe_tx ||
         (uint32_t)(now_ms - tracker->last_probe_ms) >=
             gcfg->dm_probe_period_ms)
@@ -418,6 +420,7 @@ static bool ServiceDmMotor(RobotSystem *sys, DmMotor *motor,
       (void)SendCanFrame(&sys->bus, can_bus, tx_id, tx_data);
     }
     tracker->was_enabled = false;
+    tracker->has_enable_tx = false;
     return false;
   }
 
@@ -1580,6 +1583,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   bool yaw_rel_valid = false;
   bool chassis_power_on = true;
   float yaw_est_power_w = 0.0f;
+  float dial_est_power_w = 0.0f;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
@@ -1588,6 +1592,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   yaw_rel_valid = sys->yaw_rel_valid;
   chassis_power_on = sys->chassis_power_on;
   yaw_est_power_w = sys->yaw_est_power_w;
+  dial_est_power_w = sys->dial_est_power_w;
   BspExitCritical(primask);
 
   if (referee != NULL)
@@ -1787,7 +1792,12 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
        yaw_est_power_w > 0.0f)
           ? yaw_est_power_w
           : 0.0f;
-  float wheels_budget = fmaxf(0.0f, total_budget - yaw_power);
+  float dial_power =
+      (sys->tuning.shoot.dial_powered_by_chassis && isfinite(dial_est_power_w) &&
+       dial_est_power_w > 0.0f)
+          ? dial_est_power_w
+          : 0.0f;
+  float wheels_budget = fmaxf(0.0f, total_budget - yaw_power - dial_power);
 
   float allocated_currents[kAppWheelCount] = {0};
   if (wheels_budget > 0.0f)
@@ -1812,7 +1822,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   primask = BspEnterCritical();
   sys->last_power_budget_w = total_budget;
   sys->last_wheels_power_budget_w = wheels_budget;
-  sys->last_chassis_est_power_w = wheels_est_power + yaw_power;
+  sys->last_chassis_est_power_w = wheels_est_power + yaw_power + dial_power;
   BspExitCritical(primask);
 
   sys->chassis_active = true;
@@ -1854,12 +1864,18 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   }
 
   RobotInputCommand input = {0};
+  bool chassis_power_on = true;
   bool shoot_power_on = true;
+  float last_total_budget_w = 0.0f;
+  float yaw_est_power_w = 0.0f;
   uint32_t clear_seq = 0U;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
+  chassis_power_on = sys->chassis_power_on;
   shoot_power_on = sys->shoot_power_on;
+  last_total_budget_w = sys->last_power_budget_w;
+  yaw_est_power_w = sys->yaw_est_power_w;
   clear_seq = sys->clear_fault_seq;
   sys->latched_single_fire = false;
   sys->latched_manual_unjam = false;
@@ -1873,15 +1889,20 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
 
   if (referee != NULL)
   {
-    ReadRefereePowerPorts(referee, NULL, NULL, &shoot_power_on);
+    ReadRefereePowerPorts(referee, &chassis_power_on, NULL, &shoot_power_on);
     primask = BspEnterCritical();
+    sys->chassis_power_on = chassis_power_on;
     sys->shoot_power_on = shoot_power_on;
     BspExitCritical(primask);
   }
 
   const AppShootControlConfig *scfg = &sys->tuning.shoot;
-  bool active = (input.master_mode != kRobotModeSafe) && shoot_power_on &&
-                !PeripheralManagerIsEmergencyStopped();
+  bool master_active = (input.master_mode != kRobotModeSafe) &&
+                       !PeripheralManagerIsEmergencyStopped();
+  bool friction_active = master_active && shoot_power_on;
+  bool dial_active =
+      master_active &&
+      (scfg->dial_powered_by_chassis ? chassis_power_on : shoot_power_on);
 
   DjiMotor *fric_group[kAppFrictionCount] = {
       &sys->friction_motors[kAppFrictionLeft],
@@ -1909,10 +1930,10 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
       StateIsReady(fric_snaps[kAppFrictionLeft].guard_state) &&
       StateIsReady(fric_snaps[kAppFrictionRight].guard_state);
 
-  bool fric_cmd_on = active && input.friction_enabled && fric_healthy;
+  bool fric_cmd_on = friction_active && input.friction_enabled && fric_healthy;
   float fric_target_omega = 0.0f;
 
-  if (!active || !fric_healthy)
+  if (!friction_active || !fric_healthy)
   {
     for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
     {
@@ -2007,7 +2028,7 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
       ComputeThermalDerateScale(dial_temp, scfg->dial_temp_warn_c,
                                 scfg->dial_temp_max_c);
 
-  if (!active)
+  if (!dial_active)
   {
     ResetCascadePid(&sys->dial_pos_pid, &sys->dial_vel_pid);
     MotionTrajectoryReset(&sys->dial_traj, dial_angle,
@@ -2020,7 +2041,12 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     sys->jam_retry_count = 0U;
     sys->dial_jam_locked = false;
     sys->dial_torque_cmd = 0.0f;
-    sys->shoot_active = false;
+    sys->friction_active = friction_active;
+    sys->dial_active = false;
+    sys->shoot_active = friction_active;
+    primask = BspEnterCritical();
+    sys->dial_est_power_w = 0.0f;
+    BspExitCritical(primask);
 
     (void)ServiceDmMotor(sys, &sys->dial_motor, &sys->dial_tx,
                          (void *)sys->motor_map.shoot_dial.hfdcan, false,
@@ -2029,9 +2055,10 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
   }
 
   float dial_torque = 0.0f;
+  float dial_est_power = 0.0f;
   if (StateIsEnabled(dial_snap.guard_state))
   {
-    if (!sys->shoot_active || !sys->dial_target_inited)
+    if (!sys->dial_active || !sys->dial_target_inited)
     {
       sys->dial_target_angle = dial_angle;
       MotionTrajectoryReset(&sys->dial_traj, sys->dial_target_angle,
@@ -2221,6 +2248,36 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     dial_torque = ComputeCascadeTorque(
         &sys->dial_pos_pid, &sys->dial_vel_pid, dial_pos_ref, dial_angle,
         dial_omega, dial_vel_ff, 0.0f, dial_torque_limit);
+
+    if (scfg->dial_powered_by_chassis)
+    {
+      // 拨弹盘接底盘 24V 口，优先级 Yaw > Dial > 4×M3508；使用电机自身轴速计算功耗
+      float dial_shaft_omega = dial_snap.omega;
+      float rail_total = (last_total_budget_w > 0.0f)
+                             ? last_total_budget_w
+                             : sys->tuning.chassis.fallback_power_limit;
+      float yaw_p = (sys->tuning.gimbal.yaw_powered_by_chassis &&
+                     isfinite(yaw_est_power_w) && yaw_est_power_w > 0.0f)
+                        ? yaw_est_power_w
+                        : 0.0f;
+      float dial_rail_budget = fmaxf(0.0f, rail_total - yaw_p);
+      float dial_alloc_torque = dial_torque;
+      (void)PowerAllocate(&scfg->dial_power_model, &dial_torque,
+                          &dial_shaft_omega, NULL, 1U, dial_rail_budget,
+                          kPowerAllocProportional, &dial_alloc_torque);
+      if (dial_alloc_torque != dial_torque)
+      {
+        if (sys->dial_vel_pid.is_antiwindup_enabled &&
+            sys->dial_vel_pid.inv_dt > 0.0f)
+        {
+          PidTrackOutput(&sys->dial_vel_pid, dial_alloc_torque - dial_torque,
+                         sys->dial_vel_pid.inv_dt);
+        }
+        dial_torque = dial_alloc_torque;
+      }
+      dial_est_power = PowerEstimateMotor(&scfg->dial_power_model, dial_torque,
+                                          dial_shaft_omega);
+    }
   }
   else
   {
@@ -2233,7 +2290,13 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
     sys->dial_shot_in_progress = false;
   }
 
+  primask = BspEnterCritical();
+  sys->dial_est_power_w = dial_est_power;
+  BspExitCritical(primask);
+
   sys->dial_torque_cmd = dial_torque;
+  sys->friction_active = friction_active;
+  sys->dial_active = true;
   sys->shoot_active = true;
 
   (void)ServiceDmMotor(sys, &sys->dial_motor, &sys->dial_tx,
