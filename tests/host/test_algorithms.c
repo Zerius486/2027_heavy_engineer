@@ -383,27 +383,24 @@ static void TestPowerControl(void)
 {
   PowerBudgetConfig pc;
   PowerBudgetConfigInit(&pc);
-  pc.mode = kPowerModeSupercapAssist;
 
   PowerBudgetController ctrl;
   assert(PowerBudgetInit(&ctrl, &pc));
 
-  /* Healthy supercap + high buffer => boost > referee_limit */
-  float b_boost = PowerBudgetUpdate(&ctrl, 80.0f, 60.0f, true, 90.0f, false, 100U);
-  assert(ctrl.supercap_active);
-  assert(b_boost > 80.0f);
+  /* Pure referee buffer closed-loop: high buffer > limit, target == limit, low buffer < limit */
+  float b_high = PowerBudgetUpdate(&ctrl, 80.0f, 60.0f);
+  assert(b_high > 80.0f);
 
-  /* Supercap fault forces fallback from boosted budget to pure buffer_budget */
-  float b_fault = PowerBudgetUpdate(&ctrl, 80.0f, 60.0f, true, 90.0f, true, 110U);
-  assert(ctrl.supercap_fault_latched);
-  assert(!ctrl.supercap_active);
-  assert(b_fault < b_boost);
-  float b_fault_target = PowerBudgetUpdate(&ctrl, 80.0f, 40.0f, false, 0.0f, false, 115U);
-  assert(NearF(b_fault_target, 80.0f, 1e-3f));
+  float b_target = PowerBudgetUpdate(&ctrl, 80.0f, 40.0f);
+  assert(NearF(b_target, 80.0f, 1e-3f));
 
-  /* Low buffer drops budget near min_power */
-  float b_low = PowerBudgetUpdate(&ctrl, 80.0f, 5.0f, false, 0.0f, false, 120U);
-  assert(b_low < 80.0f);
+  /* Low buffer drops smoothly below referee limit toward min_power */
+  float b_low = PowerBudgetUpdate(&ctrl, 80.0f, 5.0f);
+  assert(b_low < 80.0f && b_low >= 80.0f * pc.min_power_ratio - 1e-3f);
+
+  /* Invalid power limit returns 0 */
+  assert(NearF(PowerBudgetUpdate(&ctrl, 0.0f, 40.0f), 0.0f, 1e-6f));
+  assert(NearF(PowerBudgetUpdate(&ctrl, NAN, 40.0f), 0.0f, 1e-6f));
 
   /* PowerAllocate: proportional & KKT weighted */
   PowerMotorModel models[4];
@@ -454,6 +451,17 @@ static void TestPowerControl(void)
   {
     assert(NearF(alloc[i] / desired_mix[i], ratio0, 1e-4f));
   }
+
+  /* Single-axis DM4310 torque-domain model clamping */
+  PowerMotorModel dm_model = {1.15f, 1.0f, 0.025f, 1.5f};
+  float dm_tau_des = 6.0f;
+  float dm_omega = 5.0f;
+  float dm_tau_out = 0.0f;
+  float dm_p = PowerAllocate(&dm_model, &dm_tau_des, &dm_omega, NULL, 1U, 20.0f,
+                             kPowerAllocProportional, &dm_tau_out);
+  assert(dm_tau_out > 0.0f && dm_tau_out < dm_tau_des);
+  assert(dm_p <= 20.0f + 1e-2f);
+  assert(PowerEstimateMotor(&dm_model, dm_tau_out, dm_omega) <= 20.0f + 1e-2f);
 }
 
 static void TestSysidAndPrediction(void)

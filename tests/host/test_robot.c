@@ -310,6 +310,9 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       (DjiMotorLadrcConfig){60.0f, 14.0f, 25.0f, 1U};
   tuning->gimbal.yaw_torque_max = 6.0f;
   tuning->gimbal.use_imu_yaw_comp = true;
+  tuning->gimbal.yaw_powered_by_chassis = true;
+  tuning->gimbal.yaw_power_model =
+      (PowerMotorModel){1.15f, 1.0f, 0.025f, 1.5f};
 
   tuning->gimbal.pitch_pos_pid = (PidConfig){
       .kp = 14.0f,
@@ -1286,12 +1289,50 @@ static void TestRefereePowerPortGating(void)
   RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
 
   assert(g_test_robot.gimbal_active);
+  assert(g_test_robot.yaw_active);
+  assert(g_test_robot.pitch_active);
   assert(g_test_robot.gimbal_targets_inited);
   assert(NearF(g_test_robot.yaw_target, 0.35f, 1e-3f));
   assert(NearF(g_test_robot.pitch_target, 0.20f, 1e-3f));
   assert(g_test_robot.chassis_active);
   assert(g_test_robot.shoot_active);
   assert(NearF(g_test_robot.dial_target_angle, 0.50f, 1e-3f));
+
+  /* Cut chassis 24V only (gimbal=1): Yaw must disable while Pitch stays active */
+  HostAdvanceTick(10U);
+  rstate.power_management_chassis_output = 0U;
+  rstate.power_management_gimbal_output = 1U;
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedAllMotorsNormal(0.0f, 0.45f, 0.25f, fric_rpm, 0.50f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.chassis_active);
+  assert(!g_test_robot.yaw_active);
+  assert(g_test_robot.pitch_active);
+  assert(NearF(g_test_robot.yaw_est_power_w, 0.0f, 1e-6f));
+  assert(IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandDisable));
+  assert(!IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandDisable));
+
+  /* Cut gimbal 24V only (chassis=1): Pitch must disable while Yaw stays active & re-anchors */
+  HostAdvanceTick(10U);
+  rstate.power_management_chassis_output = 1U;
+  rstate.power_management_gimbal_output = 0U;
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedAllMotorsNormal(0.0f, 0.60f, 0.15f, fric_rpm, 0.50f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(g_test_robot.yaw_active);
+  assert(!g_test_robot.pitch_active);
+  assert(g_test_robot.yaw_target_inited);
+  assert(NearF(g_test_robot.yaw_target, 0.60f, 1e-3f));
+  assert(IsDmSpecialCmd(s_can_log.dm_pitch.data, kDmMotorCommandDisable));
 }
 
 static void TestGimbalTdSmoothingAndSoftLimitFf(void)
@@ -1778,6 +1819,94 @@ static void TestDialQuinticTrajectory(void)
   assert(NearF(g_test_robot.dial_traj.velocity, 0.0f, 1e-4f));
 }
 
+static void TestChassisYawJointPowerBudget(void)
+{
+  /* 1. Normal joint budgeting: Yaw draws significant power, wheels receive remaining budget */
+  SetupRobot();
+  HostSetTick(100U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RefereeGameRobotState rstate = {
+      .robot_id = 1U,
+      .chassis_power_limit = 50U,
+      .power_management_chassis_output = 1U,
+      .power_management_gimbal_output = 1U,
+      .power_management_shooter_output = 1U,
+  };
+  RefereePowerHeatData pheat = {.buffer_energy = 40U};
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+
+  /* Enable motors cleanly */
+  for (int i = 0; i < 3; ++i)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+
+  /* Command fast yaw step + forward chassis drive while yaw spins at 4.0 rad/s */
+  for (int step = 0; step < 15; ++step)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    uint8_t rx_yaw[8];
+    BuildDmRxFrame(0x11U, 1U, 0.0f, 4.0f, 0.0f, rx_yaw);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, rx_yaw);
+    FeedDt7(660, 0, 0, 660, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.yaw_est_power_w > 5.0f);
+  assert(NearF(g_test_robot.last_power_budget_w, 50.0f, 1e-3f));
+  assert(NearF(g_test_robot.last_wheels_power_budget_w,
+               g_test_robot.last_power_budget_w - g_test_robot.yaw_est_power_w,
+               1e-3f));
+  assert(g_test_robot.last_chassis_est_power_w <=
+         g_test_robot.last_power_budget_w + 1e-2f);
+  assert(fabsf(g_test_robot.last_allocated_currents[0] -
+               g_test_robot.last_allocated_currents[1]) < 1e-3f);
+
+  /* 2. Extreme low rail budget + yaw stall: Yaw torque is clamped by single-axis PowerAllocate */
+  SetupRobot();
+  HostSetTick(100U);
+  rstate.chassis_power_limit = 20U;
+  pheat.buffer_energy = 40U;
+  FeedRefereePacket(kRefereeCmdGameRobotState, &rstate, sizeof(rstate));
+  FeedRefereePacket(kRefereeCmdPowerHeatData, &pheat, sizeof(pheat));
+  for (int i = 0; i < 3; ++i)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  for (int step = 0; step < 30; ++step)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(660, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  /* At stall with 20 W budget: 1.15 * tau^2 + 1.5 <= 20 => |tau| <= sqrt(18.5/1.15) ~= 4.01 Nm < 6.0 Nm */
+  assert(isfinite(g_test_robot.yaw_torque_cmd));
+  assert(fabsf(g_test_robot.yaw_torque_cmd) <= 4.05f);
+  assert(g_test_robot.yaw_est_power_w <= 20.0f + 1e-2f);
+  assert(isfinite(g_test_robot.yaw_vel_ladrc.z2));
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -1799,5 +1928,6 @@ int main(void)
   TestGimbalLadrcVelocityLoopAndAccelFf();
   TestVisionAutoAimArbitrationAndFireControl();
   TestDialQuinticTrajectory();
+  TestChassisYawJointPowerBudget();
   return 0;
 }

@@ -1105,14 +1105,18 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   RobotInputCommand input = {0};
   RobotImuSnapshot imu = {0};
   RobotVisionCommand vision = {0};
+  bool chassis_power_on = true;
   bool gimbal_power_on = true;
+  float last_total_budget_w = 0.0f;
   uint32_t clear_seq = 0U;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
   imu = sys->imu;
   vision = sys->vision_cmd;
+  chassis_power_on = sys->chassis_power_on;
   gimbal_power_on = sys->gimbal_power_on;
+  last_total_budget_w = sys->last_power_budget_w;
   clear_seq = sys->clear_fault_seq;
   BspExitCritical(primask);
 
@@ -1152,8 +1156,12 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
       ComputeThermalDerateScale(pitch_temp, gcfg->dm_temp_warn_c,
                                 gcfg->dm_temp_max_c);
 
-  bool active = (input.master_mode != kRobotModeSafe) && gimbal_power_on &&
-                !PeripheralManagerIsEmergencyStopped();
+  bool master_active = (input.master_mode != kRobotModeSafe) &&
+                       !PeripheralManagerIsEmergencyStopped();
+  bool yaw_active =
+      master_active &&
+      (gcfg->yaw_powered_by_chassis ? chassis_power_on : gimbal_power_on);
+  bool pitch_active = master_active && gimbal_power_on;
 
   bool use_imu = gcfg->use_imu_yaw_comp && imu.valid;
   float yaw_fb = use_imu ? (imu.chassis_yaw_continuous + yaw_rel) : yaw_rel;
@@ -1192,22 +1200,36 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   sys->pitch_world_omega = pitch_rel_omega;
   BspExitCritical(primask);
 
-  if (!active)
+  if (!yaw_active)
   {
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
-    ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
     LadrcReset(&sys->yaw_vel_ladrc);
-    LadrcReset(&sys->pitch_vel_ladrc);
     GimbalFeedforwardReset(&sys->yaw_ff);
-    GimbalFeedforwardReset(&sys->pitch_ff);
     ResetTdNlState(&sys->yaw_td, yaw_fb);
+    sys->yaw_active = false;
+    sys->yaw_target_inited = false;
+    sys->yaw_using_imu = use_imu;
+    sys->yaw_torque_cmd = 0.0f;
+    primask = BspEnterCritical();
+    sys->yaw_est_power_w = 0.0f;
+    BspExitCritical(primask);
+  }
+  if (!pitch_active)
+  {
+    ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
+    LadrcReset(&sys->pitch_vel_ladrc);
+    GimbalFeedforwardReset(&sys->pitch_ff);
     ResetTdNlState(&sys->pitch_td, pitch_rel);
+    sys->pitch_active = false;
+    sys->pitch_target_inited = false;
+    sys->pitch_torque_cmd = 0.0f;
+  }
+
+  if (!yaw_active && !pitch_active)
+  {
     sys->gimbal_active = false;
     sys->gimbal_targets_inited = false;
     sys->vision_controlling = false;
-    sys->yaw_using_imu = use_imu;
-    sys->yaw_torque_cmd = 0.0f;
-    sys->pitch_torque_cmd = 0.0f;
     primask = BspEnterCritical();
     sys->vision_fire_freq_hz = 0.0f;
     BspExitCritical(primask);
@@ -1221,33 +1243,37 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     return;
   }
 
-  // 进入使能或 IMU 可用性跳变时，无扰重锚定 Yaw 目标并清积分防阶跃
-  if (!sys->gimbal_active || !sys->gimbal_targets_inited)
+  // 进入使能或 IMU 可用性跳变时，按轴独立无扰重锚定目标并清积分防阶跃
+  if (yaw_active && (!sys->yaw_active || !sys->yaw_target_inited))
   {
     sys->yaw_target = yaw_fb;
+    ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
+    LadrcReset(&sys->yaw_vel_ladrc);
+    ResetTdNlState(&sys->yaw_td, sys->yaw_target);
+    sys->yaw_target_inited = true;
+    sys->yaw_using_imu = use_imu;
+  }
+  else if (yaw_active && sys->yaw_using_imu != use_imu)
+  {
+    sys->yaw_target = yaw_fb;
+    ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
+    LadrcReset(&sys->yaw_vel_ladrc);
+    ResetTdNlState(&sys->yaw_td, sys->yaw_target);
+    sys->yaw_using_imu = use_imu;
+  }
+
+  if (pitch_active && (!sys->pitch_active || !sys->pitch_target_inited))
+  {
     sys->pitch_target = pitch_rel;
     if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
     {
       sys->pitch_target = MathClamp(sys->pitch_target, sys->gimbal_cfg.pitch_min,
                                     sys->gimbal_cfg.pitch_max);
     }
-    ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
     ResetCascadePid(&sys->pitch_pos_pid, &sys->pitch_vel_pid);
-    LadrcReset(&sys->yaw_vel_ladrc);
     LadrcReset(&sys->pitch_vel_ladrc);
-    ResetTdNlState(&sys->yaw_td, sys->yaw_target);
     ResetTdNlState(&sys->pitch_td, sys->pitch_target);
-    sys->gimbal_targets_inited = true;
-    sys->yaw_using_imu = use_imu;
-    sys->vision_controlling = false;
-  }
-  else if (sys->yaw_using_imu != use_imu)
-  {
-    sys->yaw_target = yaw_fb;
-    ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
-    LadrcReset(&sys->yaw_vel_ladrc);
-    ResetTdNlState(&sys->yaw_td, sys->yaw_target);
-    sys->yaw_using_imu = use_imu;
+    sys->pitch_target_inited = true;
   }
 
   bool vision_takeover = vcfg->enabled && input.vision_aim_req && vision.valid &&
@@ -1262,43 +1288,49 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
 
   if (vision_takeover)
   {
-    float yaw_err = MathWrapPi(vision.yaw - yaw_fb);
-    sys->yaw_target = yaw_fb + yaw_err;
-    if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+    if (yaw_active)
     {
-      sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
-                                  sys->gimbal_cfg.yaw_max);
+      float yaw_err = MathWrapPi(vision.yaw - yaw_fb);
+      sys->yaw_target = yaw_fb + yaw_err;
+      if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+      {
+        sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
+                                    sys->gimbal_cfg.yaw_max);
+      }
+      yaw_pos_ref = sys->yaw_target;
+      yaw_ref_omega = vision.yaw_velocity;
+      yaw_ref_accel =
+          (vcfg->max_yaw_accel_ff > 0.0f)
+              ? MathClamp(vision.yaw_acceleration, -vcfg->max_yaw_accel_ff,
+                          vcfg->max_yaw_accel_ff)
+              : vision.yaw_acceleration;
+      sys->yaw_td.x1 = sys->yaw_target;
+      sys->yaw_td.x2 = yaw_ref_omega;
     }
 
-    float pitch_offset = pitch_world - pitch_rel;
-    sys->pitch_target = vision.pitch - pitch_offset;
-    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+    if (pitch_active)
     {
-      sys->pitch_target = MathClamp(sys->pitch_target, sys->gimbal_cfg.pitch_min,
-                                    sys->gimbal_cfg.pitch_max);
+      float pitch_offset = pitch_world - pitch_rel;
+      sys->pitch_target = vision.pitch - pitch_offset;
+      if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+      {
+        sys->pitch_target = MathClamp(sys->pitch_target,
+                                      sys->gimbal_cfg.pitch_min,
+                                      sys->gimbal_cfg.pitch_max);
+      }
+      pitch_pos_ref = sys->pitch_target;
+      pitch_ref_omega = vision.pitch_velocity;
+      pitch_ref_accel =
+          (vcfg->max_pitch_accel_ff > 0.0f)
+              ? MathClamp(vision.pitch_acceleration, -vcfg->max_pitch_accel_ff,
+                          vcfg->max_pitch_accel_ff)
+              : vision.pitch_acceleration;
+      sys->pitch_td.x1 = sys->pitch_target;
+      sys->pitch_td.x2 = pitch_ref_omega;
     }
 
-    yaw_pos_ref = sys->yaw_target;
-    yaw_ref_omega = vision.yaw_velocity;
-    yaw_ref_accel =
-        (vcfg->max_yaw_accel_ff > 0.0f)
-            ? MathClamp(vision.yaw_acceleration, -vcfg->max_yaw_accel_ff,
-                        vcfg->max_yaw_accel_ff)
-            : vision.yaw_acceleration;
-    sys->yaw_td.x1 = sys->yaw_target;
-    sys->yaw_td.x2 = yaw_ref_omega;
-
-    pitch_pos_ref = sys->pitch_target;
-    pitch_ref_omega = vision.pitch_velocity;
-    pitch_ref_accel =
-        (vcfg->max_pitch_accel_ff > 0.0f)
-            ? MathClamp(vision.pitch_acceleration, -vcfg->max_pitch_accel_ff,
-                        vcfg->max_pitch_accel_ff)
-            : vision.pitch_acceleration;
-    sys->pitch_td.x1 = sys->pitch_target;
-    sys->pitch_td.x2 = pitch_ref_omega;
-
-    if (vision.mode == 2U && vcfg->allow_auto_fire)
+    if (yaw_active && pitch_active && vision.mode == 2U &&
+        vcfg->allow_auto_fire)
     {
       float max_freq = (sys->shoot_cfg.max_frequency > 0.0f)
                            ? sys->shoot_cfg.max_frequency
@@ -1319,65 +1351,76 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   {
     if (sys->vision_controlling)
     {
-      sys->yaw_target = yaw_fb;
-      sys->pitch_target =
-          (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
-              ? MathClamp(pitch_rel, sys->gimbal_cfg.pitch_min,
-                          sys->gimbal_cfg.pitch_max)
-              : pitch_rel;
-      ResetTdNlState(&sys->yaw_td, sys->yaw_target);
-      ResetTdNlState(&sys->pitch_td, sys->pitch_target);
+      if (yaw_active)
+      {
+        sys->yaw_target = yaw_fb;
+        ResetTdNlState(&sys->yaw_td, sys->yaw_target);
+      }
+      if (pitch_active)
+      {
+        sys->pitch_target =
+            (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+                ? MathClamp(pitch_rel, sys->gimbal_cfg.pitch_min,
+                            sys->gimbal_cfg.pitch_max)
+                : pitch_rel;
+        ResetTdNlState(&sys->pitch_td, sys->pitch_target);
+      }
       sys->vision_controlling = false;
     }
 
-    float prev_yaw_target = sys->yaw_target;
-    float prev_pitch_target = sys->pitch_target;
-
-    if (isfinite(input.yaw_delta))
+    if (yaw_active)
     {
-      sys->yaw_target += input.yaw_delta;
-    }
-    if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
-    {
-      sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
-                                  sys->gimbal_cfg.yaw_max);
-    }
-    if (isfinite(input.pitch_delta))
-    {
-      sys->pitch_target += input.pitch_delta;
-    }
-    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
-    {
-      sys->pitch_target = MathClamp(sys->pitch_target, sys->gimbal_cfg.pitch_min,
-                                    sys->gimbal_cfg.pitch_max);
-    }
-
-    yaw_pos_ref = sys->yaw_target;
-    yaw_ref_omega = (sys->yaw_target - prev_yaw_target) / dt;
-    if (sys->yaw_td.r > 0.0f && sys->yaw_td.h > 0.0f)
-    {
-      TdNlUpdate(&sys->yaw_td, sys->yaw_target, dt);
-      yaw_pos_ref = sys->yaw_td.x1;
-      yaw_ref_omega = sys->yaw_td.x2;
-    }
-    if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
-    {
-      yaw_pos_ref = MathClamp(yaw_pos_ref, sys->gimbal_cfg.yaw_min,
-                              sys->gimbal_cfg.yaw_max);
+      float prev_yaw_target = sys->yaw_target;
+      if (isfinite(input.yaw_delta))
+      {
+        sys->yaw_target += input.yaw_delta;
+      }
+      if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+      {
+        sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
+                                    sys->gimbal_cfg.yaw_max);
+      }
+      yaw_pos_ref = sys->yaw_target;
+      yaw_ref_omega = (sys->yaw_target - prev_yaw_target) / dt;
+      if (sys->yaw_td.r > 0.0f && sys->yaw_td.h > 0.0f)
+      {
+        TdNlUpdate(&sys->yaw_td, sys->yaw_target, dt);
+        yaw_pos_ref = sys->yaw_td.x1;
+        yaw_ref_omega = sys->yaw_td.x2;
+      }
+      if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+      {
+        yaw_pos_ref = MathClamp(yaw_pos_ref, sys->gimbal_cfg.yaw_min,
+                                sys->gimbal_cfg.yaw_max);
+      }
     }
 
-    pitch_pos_ref = sys->pitch_target;
-    pitch_ref_omega = (sys->pitch_target - prev_pitch_target) / dt;
-    if (sys->pitch_td.r > 0.0f && sys->pitch_td.h > 0.0f)
+    if (pitch_active)
     {
-      TdNlUpdate(&sys->pitch_td, sys->pitch_target, dt);
-      pitch_pos_ref = sys->pitch_td.x1;
-      pitch_ref_omega = sys->pitch_td.x2;
-    }
-    if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
-    {
-      pitch_pos_ref = MathClamp(pitch_pos_ref, sys->gimbal_cfg.pitch_min,
-                                sys->gimbal_cfg.pitch_max);
+      float prev_pitch_target = sys->pitch_target;
+      if (isfinite(input.pitch_delta))
+      {
+        sys->pitch_target += input.pitch_delta;
+      }
+      if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+      {
+        sys->pitch_target = MathClamp(sys->pitch_target,
+                                      sys->gimbal_cfg.pitch_min,
+                                      sys->gimbal_cfg.pitch_max);
+      }
+      pitch_pos_ref = sys->pitch_target;
+      pitch_ref_omega = (sys->pitch_target - prev_pitch_target) / dt;
+      if (sys->pitch_td.r > 0.0f && sys->pitch_td.h > 0.0f)
+      {
+        TdNlUpdate(&sys->pitch_td, sys->pitch_target, dt);
+        pitch_pos_ref = sys->pitch_td.x1;
+        pitch_ref_omega = sys->pitch_td.x2;
+      }
+      if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
+      {
+        pitch_pos_ref = MathClamp(pitch_pos_ref, sys->gimbal_cfg.pitch_min,
+                                  sys->gimbal_cfg.pitch_max);
+      }
     }
   }
 
@@ -1385,36 +1428,12 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   sys->vision_fire_freq_hz = vision_fire_freq;
   BspExitCritical(primask);
 
-  GimbalFeedforwardOutput yaw_ff_out = GimbalFeedforwardCalculate(
-      &sys->yaw_ff, yaw_ref_omega, yaw_ref_accel, yaw_rel, dt);
-  GimbalFeedforwardOutput pitch_ff_out = GimbalFeedforwardCalculate(
-      &sys->pitch_ff, pitch_ref_omega, pitch_ref_accel, pitch_rel, dt);
-
-  if (use_3d_gravity && sys->pitch_ff.config.enabled &&
-      sys->pitch_ff.config.enable_gravity_ff)
-  {
-    float z0 = isfinite(sys->pitch_ff.config.gravity_zero_angle)
-                   ? sys->pitch_ff.config.gravity_zero_angle
-                   : 0.0f;
-    float kg = isfinite(sys->pitch_ff.config.kg_gravity)
-                   ? sys->pitch_ff.config.kg_gravity
-                   : 0.0f;
-    float grav_2d = kg * cosf(pitch_rel + z0);
-    // 精确三维重力切向投影：消除侧坡 (roll != 0) 下 atan2f 丢失的 cos(roll) 衰减因子
-    float grav_3d = kg * (cosf(z0) * grav_z_z - sinf(z0) * grav_z_x);
-    pitch_ff_out.dist_ff += (grav_3d - grav_2d);
-    float total_ff = pitch_ff_out.accel_ff + pitch_ff_out.dist_ff;
-    if (sys->pitch_ff.config.output_ff_limit > 0.0f)
-    {
-      total_ff = MathClamp(total_ff, -sys->pitch_ff.config.output_ff_limit,
-                           sys->pitch_ff.config.output_ff_limit);
-    }
-    pitch_ff_out.output_ff = total_ff;
-  }
-
   float yaw_torque = 0.0f;
-  if (StateIsEnabled(yaw_snap.guard_state))
+  float yaw_est_power = 0.0f;
+  if (yaw_active && StateIsEnabled(yaw_snap.guard_state))
   {
+    GimbalFeedforwardOutput yaw_ff_out = GimbalFeedforwardCalculate(
+        &sys->yaw_ff, yaw_ref_omega, yaw_ref_accel, yaw_rel, dt);
     if (gcfg->use_ladrc_vel_loop)
     {
       yaw_torque = ComputeCascadeLadrcTorque(
@@ -1429,6 +1448,38 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
           yaw_omega_fb, yaw_ff_out.omega_ff, yaw_ff_out.output_ff,
           yaw_torque_limit);
     }
+
+    if (gcfg->yaw_powered_by_chassis)
+    {
+      // 必须使用电机自身输出轴角速度 yaw_snap.omega，避免小陀螺工况漏算反电动势与机械功
+      float yaw_shaft_omega = yaw_snap.omega;
+      float yaw_rail_budget = (last_total_budget_w > 0.0f)
+                                  ? last_total_budget_w
+                                  : sys->tuning.chassis.fallback_power_limit;
+      if (yaw_rail_budget > 0.0f)
+      {
+        float yaw_alloc_torque = yaw_torque;
+        (void)PowerAllocate(&gcfg->yaw_power_model, &yaw_torque,
+                            &yaw_shaft_omega, NULL, 1U, yaw_rail_budget,
+                            kPowerAllocProportional, &yaw_alloc_torque);
+        if (yaw_alloc_torque != yaw_torque)
+        {
+          if (gcfg->use_ladrc_vel_loop)
+          {
+            LadrcTrackTotalOutput(&sys->yaw_vel_ladrc, yaw_alloc_torque);
+          }
+          else if (sys->yaw_vel_pid.is_antiwindup_enabled &&
+                   sys->yaw_vel_pid.inv_dt > 0.0f)
+          {
+            PidTrackOutput(&sys->yaw_vel_pid, yaw_alloc_torque - yaw_torque,
+                           sys->yaw_vel_pid.inv_dt);
+          }
+          yaw_torque = yaw_alloc_torque;
+        }
+      }
+      yaw_est_power = PowerEstimateMotor(&gcfg->yaw_power_model, yaw_torque,
+                                         yaw_shaft_omega);
+    }
   }
   else
   {
@@ -1440,8 +1491,32 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   }
 
   float pitch_torque = 0.0f;
-  if (StateIsEnabled(pitch_snap.guard_state))
+  if (pitch_active && StateIsEnabled(pitch_snap.guard_state))
   {
+    GimbalFeedforwardOutput pitch_ff_out = GimbalFeedforwardCalculate(
+        &sys->pitch_ff, pitch_ref_omega, pitch_ref_accel, pitch_rel, dt);
+    if (use_3d_gravity && sys->pitch_ff.config.enabled &&
+        sys->pitch_ff.config.enable_gravity_ff)
+    {
+      float z0 = isfinite(sys->pitch_ff.config.gravity_zero_angle)
+                     ? sys->pitch_ff.config.gravity_zero_angle
+                     : 0.0f;
+      float kg = isfinite(sys->pitch_ff.config.kg_gravity)
+                     ? sys->pitch_ff.config.kg_gravity
+                     : 0.0f;
+      float grav_2d = kg * cosf(pitch_rel + z0);
+      // 精确三维重力切向投影：消除侧坡 (roll != 0) 下 atan2f 丢失的 cos(roll) 衰减因子
+      float grav_3d = kg * (cosf(z0) * grav_z_z - sinf(z0) * grav_z_x);
+      pitch_ff_out.dist_ff += (grav_3d - grav_2d);
+      float total_ff = pitch_ff_out.accel_ff + pitch_ff_out.dist_ff;
+      if (sys->pitch_ff.config.output_ff_limit > 0.0f)
+      {
+        total_ff = MathClamp(total_ff, -sys->pitch_ff.config.output_ff_limit,
+                             sys->pitch_ff.config.output_ff_limit);
+      }
+      pitch_ff_out.output_ff = total_ff;
+    }
+
     if (gcfg->use_ladrc_vel_loop)
     {
       pitch_torque = ComputeCascadeLadrcTorque(
@@ -1470,21 +1545,30 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     ResetTdNlState(&sys->pitch_td, sys->pitch_target);
   }
 
+  primask = BspEnterCritical();
+  sys->yaw_est_power_w = yaw_est_power;
+  BspExitCritical(primask);
+
   sys->yaw_torque_cmd = yaw_torque;
   sys->pitch_torque_cmd = pitch_torque;
-  sys->gimbal_active = true;
+  sys->yaw_active = yaw_active;
+  sys->pitch_active = pitch_active;
+  sys->gimbal_active = yaw_active || pitch_active;
+  sys->gimbal_targets_inited = sys->yaw_target_inited && sys->pitch_target_inited;
+  sys->vision_controlling = vision_takeover && sys->gimbal_active;
 
   (void)ServiceDmMotor(sys, &sys->yaw_motor, &sys->yaw_tx,
-                       (void *)sys->motor_map.gimbal_yaw.hfdcan, true,
+                       (void *)sys->motor_map.gimbal_yaw.hfdcan, yaw_active,
                        clear_fault_req, yaw_torque, now_ms);
   (void)ServiceDmMotor(sys, &sys->pitch_motor, &sys->pitch_tx,
-                       (void *)sys->motor_map.gimbal_pitch.hfdcan, true,
+                       (void *)sys->motor_map.gimbal_pitch.hfdcan, pitch_active,
                        clear_fault_req, pitch_torque, now_ms);
 }
 
 void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
                           float dt, uint32_t now_ms)
 {
+  (void)now_ms;
   if (sys == NULL || !sys->initialized || !isfinite(dt) || dt <= 0.0f)
   {
     return;
@@ -1495,6 +1579,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   float yaw_rel = 0.0f;
   bool yaw_rel_valid = false;
   bool chassis_power_on = true;
+  float yaw_est_power_w = 0.0f;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
@@ -1502,6 +1587,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   yaw_rel = sys->yaw_rel_angle;
   yaw_rel_valid = sys->yaw_rel_valid;
   chassis_power_on = sys->chassis_power_on;
+  yaw_est_power_w = sys->yaw_est_power_w;
   BspExitCritical(primask);
 
   if (referee != NULL)
@@ -1536,6 +1622,11 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     sys->ramp_vy_gimbal = 0.0f;
     sys->ramp_omega.value = 0.0f;
     sys->chassis_active = false;
+    primask = BspEnterCritical();
+    sys->last_power_budget_w = 0.0f;
+    sys->last_wheels_power_budget_w = 0.0f;
+    sys->last_chassis_est_power_w = 0.0f;
+    BspExitCritical(primask);
     DjiMotorPackCurrentGroup(group, kAppWheelCount,
                              sys->motor_map.chassis[0].tx_id, tx_data);
     (void)SendCanFrame(&sys->bus, (void *)sys->motor_map.chassis[0].hfdcan,
@@ -1689,15 +1780,20 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
       ref_buffer = (float)pheat.buffer_energy;
     }
   }
-  float budget = PowerBudgetUpdate(&sys->power_budget, ref_limit, ref_buffer,
-                                   false, 0.0f, false, now_ms);
-  sys->last_power_budget_w = budget;
+  float total_budget =
+      PowerBudgetUpdate(&sys->power_budget, ref_limit, ref_buffer);
+  float yaw_power =
+      (sys->tuning.gimbal.yaw_powered_by_chassis && isfinite(yaw_est_power_w) &&
+       yaw_est_power_w > 0.0f)
+          ? yaw_est_power_w
+          : 0.0f;
+  float wheels_budget = fmaxf(0.0f, total_budget - yaw_power);
 
   float allocated_currents[kAppWheelCount] = {0};
-  if (budget > 0.0f)
+  if (wheels_budget > 0.0f)
   {
     (void)PowerAllocate(models, desired_currents, measured_omegas, NULL,
-                        kAppWheelCount, budget, kPowerAllocProportional,
+                        kAppWheelCount, wheels_budget, kPowerAllocProportional,
                         allocated_currents);
   }
 
@@ -1710,6 +1806,14 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     sys->last_allocated_currents[i] = clamped;
     DjiMotorTrackOutput(&sys->chassis_motors[i], clamped);
   }
+
+  float wheels_est_power = PowerEstimateTotal(
+      models, sys->last_allocated_currents, measured_omegas, kAppWheelCount);
+  primask = BspEnterCritical();
+  sys->last_power_budget_w = total_budget;
+  sys->last_wheels_power_budget_w = wheels_budget;
+  sys->last_chassis_est_power_w = wheels_est_power + yaw_power;
+  BspExitCritical(primask);
 
   sys->chassis_active = true;
   DjiMotorPackCurrentGroup(group, kAppWheelCount,

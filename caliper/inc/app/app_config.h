@@ -164,6 +164,8 @@ typedef struct
   float yaw_td_h;                 // Yaw 目标跟踪微分器滤波时间（s，<=0 关闭）
   float yaw_torque_max;           // Yaw MIT 输出力矩限幅（Nm）
   bool use_imu_yaw_comp;          // 是否启用底盘 IMU 世界系 Yaw 补偿
+  bool yaw_powered_by_chassis;    // Yaw DM4310 是否接在裁判底盘 24V 供电口
+  PowerMotorModel yaw_power_model;// Yaw 输出轴力矩域四参数功率模型（u=Nm, omega=rad/s）
 
   PidConfig pitch_pos_pid;          // Pitch 位置外环 PID（rad -> rad/s）
   PidConfig pitch_vel_pid;          // Pitch 速度内环 PID（rad/s -> Nm）

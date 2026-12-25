@@ -14,8 +14,8 @@
 #include "bsp_stream.h"
 #include "bsp_uart.h"
 
-_Static_assert(sizeof(DebugTelemetryFrame) == 98U,
-               "DebugTelemetryFrame size must be 98 bytes");
+_Static_assert(sizeof(DebugTelemetryFrame) == 110U,
+               "DebugTelemetryFrame size must be 110 bytes");
 _Static_assert(sizeof(DebugRxCommand) == 10U,
                "DebugRxCommand size must be 10 bytes");
 
@@ -819,6 +819,9 @@ bool DebugProtocolBuildFrame(const RobotSystem *sys, const Bmi088Object *imu,
   bool gimbal_power_on = false;
   bool shoot_power_on = false;
   float power_budget = 0.0f;
+  float chassis_est_power = 0.0f;
+  float yaw_est_power = 0.0f;
+  float fallback_buffer = 60.0f;
   float chassis_cur_sum = 0.0f;
   bool use_imu_yaw_comp = false;
   float warn_temp = 70.0f;
@@ -829,6 +832,9 @@ bool DebugProtocolBuildFrame(const RobotSystem *sys, const Bmi088Object *imu,
   gimbal_power_on = sys->gimbal_power_on;
   shoot_power_on = sys->shoot_power_on;
   power_budget = sys->last_power_budget_w;
+  chassis_est_power = sys->last_chassis_est_power_w;
+  yaw_est_power = sys->yaw_est_power_w;
+  fallback_buffer = sys->tuning.chassis.fallback_buffer_energy;
   for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
   {
     chassis_cur_sum += fabsf(SanitizeFloat(sys->last_allocated_currents[i]));
@@ -1001,6 +1007,15 @@ bool DebugProtocolBuildFrame(const RobotSystem *sys, const Bmi088Object *imu,
                         : sys->pitch_target;
 
   float imu_temp = (imu != NULL) ? imu->temperature : 0.0f;
+  float ref_buffer_j = fallback_buffer;
+  if (referee != NULL && PeripheralIsOnline(&referee->guard))
+  {
+    RefereePowerHeatData pheat = {0};
+    if (RefereeGetPowerHeat(referee, &pheat))
+    {
+      ref_buffer_j = (float)pheat.buffer_energy;
+    }
+  }
 
   memset(out, 0, sizeof(*out));
   out->head[0] = kDebugFrameHead0;
@@ -1029,6 +1044,9 @@ bool DebugProtocolBuildFrame(const RobotSystem *sys, const Bmi088Object *imu,
   out->fric_r_omega = SanitizeFloat(fric_omega[kAppFrictionRight]);
   out->dial_torque = SanitizeFloat(sys->dial_torque_cmd);
   out->max_temp = SanitizeFloat(max_temp);
+  out->chassis_est_power = SanitizeFloat(chassis_est_power);
+  out->yaw_est_power = SanitizeFloat(yaw_est_power);
+  out->ref_buffer_j = SanitizeFloat(ref_buffer_j);
 
   uint8_t *raw = (uint8_t *)out;
   const uint16_t crc_offset = (uint16_t)(sizeof(DebugTelemetryFrame) - 2U);

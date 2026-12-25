@@ -208,16 +208,10 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .power_budget =
                 {
-                    .mode = kPowerModeRefereeOnly,
                     .referee_buffer_target = 40.0f,
                     .referee_buffer_danger = 15.0f,
                     .referee_buffer_kp = 2.0f,
                     .min_power_ratio = 0.70f,
-                    .supercap_energy_target = 50.0f,
-                    .supercap_energy_min = 15.0f,
-                    .supercap_kp = 2.0f,
-                    .boost_margin_watts = 60.0f,
-                    .supercap_timeout_ms = 200U,
                 },
             .fallback_power_limit = 60.0f,
             .fallback_buffer_energy = 60.0f,
@@ -272,6 +266,16 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .yaw_td_h = 0.015f,
             .yaw_torque_max = 6.0f,
             .use_imu_yaw_comp = true,
+            .yaw_powered_by_chassis = true,
+            // 基于实测 DM4310 参数（R=0.622411 Ω, λ=0.00439826 Wb, Pn=14, N=10, b=1.94087e-4）换算：
+            // Kt_out = 1.5*Pn*λ*N ≈ 0.9236 Nm/A, k_cu_tau = 1.5*R/Kt_out^2 ≈ 1.094（含约 5% 线损/MOS 取 1.15）
+            .yaw_power_model =
+                {
+                    .copper_loss = 1.15f,
+                    .torque_constant = 1.0f,
+                    .iron_loss = 0.025f,
+                    .idle_loss = 1.5f,
+                },
             .pitch_pos_pid =
                 {
                     .kp = 14.0f,

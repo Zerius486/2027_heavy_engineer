@@ -183,6 +183,7 @@ typedef struct
   float yaw_world_angle;           // 云台世界系 Yaw 角（rad）
   float yaw_world_omega;           // 云台世界系 Yaw 角速度（rad/s）
   float pitch_world_omega;         // 云台 Pitch 角速度（rad/s）
+  float yaw_est_power_w;           // Yaw DM4310 本拍在底盘 24V 口的估算电功率（W）
   float cached_bullet_speed;       // 最近有效 42mm 弹速（m/s）
   uint16_t shot_bullet_count;      // 累计拨弹计数
 
@@ -194,6 +195,8 @@ typedef struct
   MotionRamp ramp_omega;
   PowerBudgetController power_budget;
   float last_power_budget_w;
+  float last_wheels_power_budget_w;
+  float last_chassis_est_power_w;
   float last_allocated_currents[kAppWheelCount];
   float chassis_max_temp_c;
   bool chassis_active;
@@ -217,6 +220,10 @@ typedef struct
   float gimbal_max_temp_c;
   bool yaw_using_imu;
   bool vision_controlling;
+  bool yaw_active;
+  bool pitch_active;
+  bool yaw_target_inited;
+  bool pitch_target_inited;
   bool gimbal_active;
   bool gimbal_targets_inited;
 

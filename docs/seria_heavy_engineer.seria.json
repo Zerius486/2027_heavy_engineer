@@ -41,7 +41,10 @@
       { "name": "fric_l_omega", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "fric_r_omega", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "dial_torque", "dataType": "f32", "endian": "le", "scale": 1 },
-      { "name": "max_temp", "dataType": "f32", "endian": "le", "scale": 1 }
+      { "name": "max_temp", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "chassis_est_power", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "yaw_est_power", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "ref_buffer_j", "dataType": "f32", "endian": "le", "scale": 1 }
     ],
     "checksum": "crc16_modbus"
   },
@@ -70,7 +73,10 @@
     "20": "fric_l_omega",
     "21": "fric_r_omega",
     "22": "dial_torque",
-    "23": "max_temp"
+    "23": "max_temp",
+    "24": "chassis_est_power",
+    "25": "yaw_est_power",
+    "26": "ref_buffer_j"
   },
   "channelUnits": {
     "0": "ms",
@@ -96,12 +102,15 @@
     "20": "rad/s",
     "21": "rad/s",
     "22": "Nm",
-    "23": "°C"
+    "23": "°C",
+    "24": "W",
+    "25": "W",
+    "26": "J"
   },
   "derivedChannels": [],
   "scopeBindings": {
     "scope_1": [2, 3, 6, 7],
-    "scope_2": [17, 18, 19, 20, 21]
+    "scope_2": [17, 24, 25, 26, 18]
   },
   "metricsRefChannel": 2,
   "metricsActualChannel": 3,
@@ -170,8 +179,8 @@
     "scope_2": {
       "id": "scope_2",
       "kind": "scope",
-      "title": "底盘功率与摩擦轮",
-      "scopeChannels": [17, 18, 19, 20, 21]
+      "title": "底盘功率与缓冲能量",
+      "scopeChannels": [17, 24, 25, 26, 18]
     },
     "xy_1": {
       "id": "xy_1",

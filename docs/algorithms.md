@@ -80,7 +80,7 @@ $$
 | `LeverArmCompensatorInit/Reset/SetArm/Update` | IMU 刚体杆臂效应（切向/向心/科里奥利及相对加速度）补偿至质心 |
 | `ChassisSpeedKfConfigInit/Init/Reset/Update` | 3 状态 $[v,a,b_a]$ 轮速/惯导融合滤波器，支持打滑/腾空高方差降权 |
 | `ChassisSpeedKf2DInit/Reset/Update` | 2D 平面速度估计，显式补偿小陀螺旋转科里奥利耦合 $\pm\omega_z v_{y/x}$ |
-| `alg_power` | 裁判缓冲能量+超电连续预算（`PowerBudget*`）、Active-Set KKT/保方向比例功率分配（`PowerAllocate`）与归一化四参数在线 RLS 辨识（`PowerSysid*`）；驱动+制动混象限下利用截断总功率凸性执行全轮统一缩放 |
+| `alg_power` | 纯裁判缓冲能量连续预算（`PowerBudget*`）与 Active-Set KKT/保方向比例功率分配（`PowerAllocate`）；驱动+制动混象限下利用截断总功率凸性执行全轮统一缩放 |
 
 五次轨迹不求解额外的速度、加速度或 jerk 约束；协调器限制规划目标，轮胎附着需由实车评价。
 

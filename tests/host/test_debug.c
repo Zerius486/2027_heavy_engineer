@@ -118,12 +118,12 @@ static void SetupRobotAndDebug(void)
   tuning.chassis.motor_temp_warn_c = 70.0f;
   tuning.chassis.motor_temp_max_c = 85.0f;
   tuning.chassis.power_budget = (PowerBudgetConfig){
-      .mode = kPowerModeRefereeOnly,
       .referee_buffer_target = 40.0f,
       .referee_buffer_danger = 15.0f,
       .referee_buffer_kp = 2.0f,
       .min_power_ratio = 0.7f,
   };
+  tuning.chassis.fallback_buffer_energy = 60.0f;
   tuning.gimbal.yaw_pos_pid = (PidConfig){
       .kp = 12.0f,
       .sampling_time = 0.001f,
@@ -228,6 +228,9 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
   g_robot.kinetics.velocity.vy = -0.4f;
   g_robot.kinetics.velocity.omega = 2.0f;
   g_robot.last_power_budget_w = 55.0f;
+  g_robot.last_chassis_est_power_w = 48.5f;
+  g_robot.yaw_est_power_w = 12.25f;
+  g_referee.power_heat_data.buffer_energy = 37U;
   g_robot.last_allocated_currents[0] = 2.0f;
   g_robot.last_allocated_currents[1] = -3.0f;
   g_robot.last_allocated_currents[2] = 1.5f;
@@ -257,8 +260,9 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
                                  1234U, &frame));
   assert(frame.head[0] == 0xAAU && frame.head[1] == 0x55U);
   assert(frame.t_ms == 1234U);
-  assert(DebugCrc16Modbus((const uint8_t *)&frame, 96U) ==
-         ReadU16Le((const uint8_t *)&frame + 96U));
+  assert(sizeof(DebugTelemetryFrame) == 110U);
+  assert(DebugCrc16Modbus((const uint8_t *)&frame, 108U) ==
+         ReadU16Le((const uint8_t *)&frame + 108U));
 
   uint16_t expected_bits = (uint16_t)(
       kDebugStatusActive | kDebugStatusEstop | kDebugStatusRcOk |
@@ -287,6 +291,9 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
   assert(NearF(frame.fric_r_omega, 635.0f, 1e-5f));
   assert(NearF(frame.dial_torque, 0.0f, 1e-6f));
   assert(NearF(frame.max_temp, 72.0f, 1e-5f));
+  assert(NearF(frame.chassis_est_power, 48.5f, 1e-5f));
+  assert(NearF(frame.yaw_est_power, 12.25f, 1e-5f));
+  assert(NearF(frame.ref_buffer_j, 37.0f, 1e-5f));
 
   /* Period gating: default 2 ms (500 Hz) */
   PeripheralManagerClearEmergencyStop();
@@ -299,7 +306,7 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
   HostGetLastUartTx(&tx_data, &tx_len);
   assert(tx_len == sizeof(DebugTelemetryFrame));
   assert(tx_data[0] == 0xAAU && tx_data[1] == 0x55U);
-  assert(DebugCrc16Modbus(tx_data, 96U) == ReadU16Le(&tx_data[96]));
+  assert(DebugCrc16Modbus(tx_data, 108U) == ReadU16Le(&tx_data[108]));
 
   DebugProtocolStats stats;
   DebugProtocolGetStats(&stats);

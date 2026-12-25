@@ -37,7 +37,7 @@ int main(void)
   PowerBudgetConfigInit(&pc);
   PowerBudgetController pb;
   assert(PowerBudgetInit(&pb, &pc));
-  assert(isfinite(PowerBudgetUpdate(&pb, 80.0f, 60.0f, false, 0.0f, false, 0U)));
+  assert(isfinite(PowerBudgetUpdate(&pb, 80.0f, 60.0f)));
 
   VisionProtocolInit();
   Dt7Init();

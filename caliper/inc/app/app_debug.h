@@ -1,7 +1,7 @@
 /**
  * @file app_debug.h
  * @brief 面向 seria 工作台的双向调试遥测与在线调参协议（UART7 / 921600 bps）
- * @note 上行采用 seria Custom Struct（帧头 AA 55 + 24 路小端通道 + CRC16-Modbus LE），
+ * @note 上行采用 seria Custom Struct（帧头 AA 55 + 27 路小端通道 + CRC16-Modbus LE），
  *       下行兼容 seria HEX 滑块/快捷指令与 E-STOP 模板（AA 55 + cmd + param_id + f32 LE + CRC16-Modbus LE）。
  */
 
@@ -106,7 +106,7 @@ typedef enum
 
 #pragma pack(push, 1)
 
-// 上行遥测帧（总长 98 字节：2B 帧头 + 94B 载荷 + 2B CRC16-Modbus LE）
+// 上行遥测帧（总长 110 字节：2B 帧头 + 106B 载荷 + 2B CRC16-Modbus LE）
 typedef struct
 {
   uint8_t head[2];         // 固定为 {0xAA, 0x55}
@@ -134,7 +134,10 @@ typedef struct
   float fric_r_omega;      // CH21: 右摩擦轮角速度 (rad/s)
   float dial_torque;       // CH22: 拨弹盘 MIT 力矩指令 (Nm)
   float max_temp;          // CH23: 全车电机最高温度 (degC)
-  uint16_t crc16;          // CRC16-Modbus（小端，覆盖前 96 字节）
+  float chassis_est_power; // CH24: 底盘 24V 总估算功率（四轮 + Yaw，W）
+  float yaw_est_power;     // CH25: Yaw DM4310 估算功率 (W)
+  float ref_buffer_j;      // CH26: 裁判系统缓冲能量 (J)
+  uint16_t crc16;          // CRC16-Modbus（小端，覆盖前 108 字节）
 } DebugTelemetryFrame;
 
 // 下行调参/控制指令帧（总长 10 字节：2B 帧头 + 6B 载荷 + 2B CRC16-Modbus LE）
