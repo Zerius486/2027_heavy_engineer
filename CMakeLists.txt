@@ -11,6 +11,13 @@ add_executable(${CMAKE_PROJECT_NAME})
 
 include(generated/stm32_generated.cmake)
 
+# 固件应用模式切换: ROBOT (默认整车固件) 或 PITCH_ZERO_DEMO (Pitch 零位测算失能只读 Demo)
+set(CALIPER_APP_MODE "ROBOT" CACHE STRING "Application firmware mode: ROBOT or PITCH_ZERO_DEMO")
+set_property(CACHE CALIPER_APP_MODE PROPERTY STRINGS "ROBOT" "PITCH_ZERO_DEMO")
+if(NOT CALIPER_APP_MODE STREQUAL "ROBOT" AND NOT CALIPER_APP_MODE STREQUAL "PITCH_ZERO_DEMO")
+    message(FATAL_ERROR "Invalid CALIPER_APP_MODE='${CALIPER_APP_MODE}'. Expected 'ROBOT' or 'PITCH_ZERO_DEMO'.")
+endif()
+
 # 裁判系统通信协议模式切换: RMUL (高校联盟赛，默认) 或 RMUC (高校超级对抗赛)
 set(REFEREE_MODE "RMUL" CACHE STRING "Referee protocol mode: RMUC or RMUL")
 set_property(CACHE REFEREE_MODE PROPERTY STRINGS "RMUC" "RMUL")
@@ -50,13 +57,25 @@ target_compile_options(FreeRTOS PRIVATE
 )
 
 # Application, Device, Algorithm, BSP, and Board sources
-file(GLOB_RECURSE CALIPER_SOURCES CONFIGURE_DEPENDS
-    "board/*.c"
-    "caliper/src/bsp/*.c"
-    "caliper/src/device/*.c"
-    "caliper/src/algorithm/*.c"
-    "caliper/src/app/*.c"
-)
+if(CALIPER_APP_MODE STREQUAL "PITCH_ZERO_DEMO")
+    set(CALIPER_SOURCES
+        "board/board_main.c"
+        "demos/pitch_zero/pitch_zero_demo.c"
+        "caliper/src/bsp/bsp_fdcan.c"
+        "caliper/src/bsp/bsp_uart.c"
+        "caliper/src/device/dev_dm_motor.c"
+        "caliper/src/device/dev_peripheral.c"
+        "caliper/src/algorithm/alg_conversion.c"
+    )
+else()
+    file(GLOB_RECURSE CALIPER_SOURCES CONFIGURE_DEPENDS
+        "board/*.c"
+        "caliper/src/bsp/*.c"
+        "caliper/src/device/*.c"
+        "caliper/src/algorithm/*.c"
+        "caliper/src/app/*.c"
+    )
+endif()
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${CALIPER_SOURCES})
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     "board"
