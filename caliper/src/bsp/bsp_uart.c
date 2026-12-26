@@ -6,9 +6,19 @@
 #include "bsp_critical.h"
 #include "stm32h7xx_hal.h"
 
-// UART对象实例，放置于.dma_buffer段并按32字节对齐，保证Cortex-M7 Cache一致性
+// UART对象实例，放置于.dma_buffer(NOLOAD)段并按32字节对齐，需运行时显式清零保护
 UartObject g_uart_object[kUartNbr]
     __attribute__((section(".dma_buffer"), aligned(32))) = {0};
+static bool s_uart_pool_inited = false;
+
+static void EnsureUartPoolInitLocked(void)
+{
+  if (!s_uart_pool_inited)
+  {
+    memset(g_uart_object, 0, sizeof(g_uart_object));
+    s_uart_pool_inited = true;
+  }
+}
 
 /**
  * @brief 获取已绑定UART句柄的对象实例索引
@@ -20,6 +30,12 @@ uint8_t UartIndex(UART_HandleTypeDef *huart)
   if (huart == NULL)
   {
     return 0xFFU;
+  }
+  if (!s_uart_pool_inited)
+  {
+    uint32_t primask = BspEnterCritical();
+    EnsureUartPoolInitLocked();
+    BspExitCritical(primask);
   }
   for (uint8_t i = 0U; i < (uint8_t)kUartNbr; ++i)
   {
@@ -38,6 +54,7 @@ static uint8_t UartFindOrAllocIndex(UART_HandleTypeDef *huart)
     return 0xFFU;
   }
   uint32_t primask = BspEnterCritical();
+  EnsureUartPoolInitLocked();
   uint8_t empty_index = 0xFFU;
   for (uint8_t i = 0U; i < (uint8_t)kUartNbr; ++i)
   {

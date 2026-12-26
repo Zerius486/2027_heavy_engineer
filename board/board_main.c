@@ -1,7 +1,32 @@
 #include "board_config.h"
 #include "cmsis_os2.h"
 
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+extern uint8_t _sdma_buffer[];
+extern uint8_t _edma_buffer[];
+extern uint8_t _sdtcmram[];
+extern uint8_t _edtcmram[];
+
 void BoardRtosInit(void);
+
+static void ZeroNoloadSections(void)
+{
+  /* 启动汇编不初始化 (NOLOAD) 段，需在板级上电早期统一清零 .dma_buffer 与 .dtcmram */
+  size_t dma_len = (size_t)(_edma_buffer - _sdma_buffer);
+  if (dma_len > 0U)
+  {
+    memset(_sdma_buffer, 0, dma_len);
+  }
+  size_t dtcm_len = (size_t)(_edtcmram - _sdtcmram);
+  if (dtcm_len > 0U)
+  {
+    memset(_sdtcmram, 0, dtcm_len);
+  }
+  __DSB();
+}
 
 static void MPU_Config(void)
 {
@@ -52,6 +77,7 @@ void board_pre_init(void)
 int main(void)
 {
   board_init();
+  ZeroNoloadSections();
 
   osKernelInitialize();
   BoardRtosInit();

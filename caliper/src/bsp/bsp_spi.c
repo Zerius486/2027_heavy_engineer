@@ -1,14 +1,25 @@
 #include "bsp_spi.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "bsp_critical.h"
 #include "stm32h7xx_hal.h"
 
-// SPI对象实例
+// SPI对象实例（.dma_buffer 为 NOLOAD 段，需运行时显式清零保护）
 SpiObject g_spi_object[kSpiNbr]
     __attribute__((section(".dma_buffer"), aligned(32))) = {0};
+static bool s_spi_pool_inited = false;
+
+static void EnsureSpiPoolInitLocked(void)
+{
+  if (!s_spi_pool_inited)
+  {
+    memset(g_spi_object, 0, sizeof(g_spi_object));
+    s_spi_pool_inited = true;
+  }
+}
 
 /**
  * @brief 获取已绑定SPI句柄的对象实例索引
@@ -20,6 +31,12 @@ static uint8_t SpiIndex(SPI_HandleTypeDef *hspi)
   if (hspi == NULL)
   {
     return 0xFFU;
+  }
+  if (!s_spi_pool_inited)
+  {
+    uint32_t primask = BspEnterCritical();
+    EnsureSpiPoolInitLocked();
+    BspExitCritical(primask);
   }
   for (uint8_t i = 0U; i < (uint8_t)kSpiNbr; ++i)
   {
@@ -38,6 +55,7 @@ static uint8_t SpiFindOrAllocIndex(SPI_HandleTypeDef *hspi)
     return 0xFFU;
   }
   uint32_t primask = BspEnterCritical();
+  EnsureSpiPoolInitLocked();
   uint8_t empty_index = 0xFFU;
   for (uint8_t i = 0U; i < (uint8_t)kSpiNbr; ++i)
   {
