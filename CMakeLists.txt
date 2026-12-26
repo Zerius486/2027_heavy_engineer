@@ -62,6 +62,7 @@ if(CALIPER_APP_MODE STREQUAL "PITCH_ZERO_DEMO")
         "board/board_main.c"
         "demos/pitch_zero/pitch_zero_demo.c"
         "caliper/src/bsp/bsp_fdcan.c"
+        "caliper/src/bsp/bsp_stream.c"
         "caliper/src/bsp/bsp_uart.c"
         "caliper/src/device/dev_dm_motor.c"
         "caliper/src/device/dev_peripheral.c"
