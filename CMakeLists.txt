@@ -11,11 +11,11 @@ add_executable(${CMAKE_PROJECT_NAME})
 
 include(generated/stm32_generated.cmake)
 
-# 固件应用模式切换: ROBOT (默认整车固件) 或 PITCH_ZERO_DEMO (Pitch 零位测算失能只读 Demo)
-set(CALIPER_APP_MODE "ROBOT" CACHE STRING "Application firmware mode: ROBOT or PITCH_ZERO_DEMO")
-set_property(CACHE CALIPER_APP_MODE PROPERTY STRINGS "ROBOT" "PITCH_ZERO_DEMO")
-if(NOT CALIPER_APP_MODE STREQUAL "ROBOT" AND NOT CALIPER_APP_MODE STREQUAL "PITCH_ZERO_DEMO")
-    message(FATAL_ERROR "Invalid CALIPER_APP_MODE='${CALIPER_APP_MODE}'. Expected 'ROBOT' or 'PITCH_ZERO_DEMO'.")
+# 固件应用模式切换: ROBOT (默认整车固件) / PITCH_ZERO_DEMO / PITCH_HOLD_DEMO
+set(CALIPER_APP_MODE "ROBOT" CACHE STRING "Application firmware mode: ROBOT, PITCH_ZERO_DEMO, or PITCH_HOLD_DEMO")
+set_property(CACHE CALIPER_APP_MODE PROPERTY STRINGS "ROBOT" "PITCH_ZERO_DEMO" "PITCH_HOLD_DEMO")
+if(NOT CALIPER_APP_MODE STREQUAL "ROBOT" AND NOT CALIPER_APP_MODE STREQUAL "PITCH_ZERO_DEMO" AND NOT CALIPER_APP_MODE STREQUAL "PITCH_HOLD_DEMO")
+    message(FATAL_ERROR "Invalid CALIPER_APP_MODE='${CALIPER_APP_MODE}'. Expected 'ROBOT', 'PITCH_ZERO_DEMO', or 'PITCH_HOLD_DEMO'.")
 endif()
 
 # 裁判系统通信协议模式切换: RMUL (高校联盟赛，默认) 或 RMUC (高校超级对抗赛)
@@ -67,6 +67,19 @@ if(CALIPER_APP_MODE STREQUAL "PITCH_ZERO_DEMO")
         "caliper/src/device/dev_dm_motor.c"
         "caliper/src/device/dev_peripheral.c"
         "caliper/src/algorithm/alg_conversion.c"
+    )
+elseif(CALIPER_APP_MODE STREQUAL "PITCH_HOLD_DEMO")
+    set(CALIPER_SOURCES
+        "board/board_main.c"
+        "demos/pitch_hold/pitch_hold_demo.c"
+        "caliper/src/bsp/bsp_fdcan.c"
+        "caliper/src/bsp/bsp_stream.c"
+        "caliper/src/bsp/bsp_uart.c"
+        "caliper/src/device/dev_dm_motor.c"
+        "caliper/src/device/dev_peripheral.c"
+        "caliper/src/algorithm/alg_conversion.c"
+        "caliper/src/algorithm/alg_pid.c"
+        "caliper/src/algorithm/alg_motion.c"
     )
 else()
     file(GLOB_RECURSE CALIPER_SOURCES CONFIGURE_DEPENDS

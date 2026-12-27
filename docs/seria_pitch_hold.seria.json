@@ -1,0 +1,283 @@
+{
+  "version": "1.3.1",
+  "locale": "zh-CN",
+  "theme": "light",
+  "sourceKind": "serial",
+  "protocol": "custom_struct",
+  "networkEndpoint": "127.0.0.1:9000",
+  "baudRate": 921600,
+  "dataBits": 8,
+  "parity": "none",
+  "stopBits": 1,
+  "flowControl": "none",
+  "timebaseMode": "channel",
+  "sampleRateHz": 200,
+  "timestampChannel": 0,
+  "autoReconnect": true,
+  "regexPattern": "",
+  "structSchema": {
+    "headerHex": "AA 55",
+    "fields": [
+      { "name": "t_ms", "dataType": "u32", "endian": "le", "scale": 1 },
+      { "name": "status_bits", "dataType": "u16", "endian": "le", "scale": 1 },
+      { "name": "target_rad", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "pitch_rad", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "pitch_deg", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "torque_cmd", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "torque_fb", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "pos_err_deg", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "kg_gravity", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "temp_max", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "rx_count", "dataType": "u32", "endian": "le", "scale": 1 }
+    ],
+    "checksum": "crc16_modbus"
+  },
+  "echoParsedLines": false,
+  "channelAliases": {
+    "0": "t_ms",
+    "1": "status_bits",
+    "2": "target_rad",
+    "3": "pitch_rad",
+    "4": "pitch_deg",
+    "5": "omega",
+    "6": "torque_cmd",
+    "7": "torque_fb",
+    "8": "pos_err_deg",
+    "9": "kg_gravity",
+    "10": "temp_max",
+    "11": "rx_count"
+  },
+  "channelUnits": {
+    "0": "ms",
+    "1": "bits",
+    "2": "rad",
+    "3": "rad",
+    "4": "deg",
+    "5": "rad/s",
+    "6": "Nm",
+    "7": "Nm",
+    "8": "deg",
+    "9": "Nm",
+    "10": "°C",
+    "11": "cnt"
+  },
+  "derivedChannels": [],
+  "scopeBindings": {
+    "scope_1": [2, 3, 6, 7]
+  },
+  "metricsRefChannel": 2,
+  "metricsActualChannel": 3,
+  "fftChannel": 5,
+  "fftWindowSize": 512,
+  "attitudeBinding": {
+    "mode": "euler_rad",
+    "ch0": 3,
+    "ch1": 0,
+    "ch2": 0,
+    "ch3": 0
+  },
+  "estopPayload": "AA 55 02 01 00 00 00 00 F3 2B",
+  "estopMode": "hex",
+  "agentBridgeConfig": {
+    "enabled": true,
+    "port": 17420,
+    "txPolicy": "disabled",
+    "maxStepRatio": 0.25,
+    "minCooldownMs": 300
+  },
+  "udpMirrorConfig": {
+    "enabled": false,
+    "targetPort": 19000,
+    "mode": "just_float"
+  },
+  "activePreset": "standard",
+  "layout": [
+    { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
+    { "i": "controls", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
+    { "i": "gauge_1", "x": 0, "y": 13, "w": 24, "h": 12, "minW": 6, "minH": 6 }
+  ],
+  "tabs": [
+    {
+      "id": "tab_pitch_hold",
+      "title": "Pitch 零位保持",
+      "preset": "standard",
+      "layout": [
+        { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
+        { "i": "controls", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
+        { "i": "gauge_1", "x": 0, "y": 13, "w": 24, "h": 12, "minW": 6, "minH": 6 }
+      ]
+    }
+  ],
+  "activeTabId": "tab_pitch_hold",
+  "widgets": {
+    "scope_1": {
+      "id": "scope_1",
+      "kind": "scope",
+      "title": "Pitch 零位跟踪与力矩 (target/pitch/tau)",
+      "scopeChannels": [2, 3, 6, 7]
+    },
+    "gauge_1": {
+      "id": "gauge_1",
+      "kind": "stat_gauge",
+      "title": "零位保持数值与保护状态",
+      "gaugeConfig": {
+        "cards": [
+          { "ch": 3, "digits": 4 },
+          { "ch": 4, "digits": 2 },
+          { "ch": 6, "warnHigh": 2.5, "dangerHigh": 3.0, "warnLow": -2.5, "dangerLow": -3.0, "digits": 3 },
+          { "ch": 8, "warnHigh": 3.0, "dangerHigh": 10.0, "warnLow": -3.0, "dangerLow": -10.0, "digits": 2 },
+          { "ch": 5, "warnHigh": 5.0, "dangerHigh": 7.5, "warnLow": -5.0, "dangerLow": -7.5, "digits": 2 },
+          { "ch": 10, "warnHigh": 65.0, "dangerHigh": 75.0, "digits": 1 }
+        ],
+        "bitfieldEnabled": true,
+        "bitfieldCh": 1,
+        "bitLabels": [
+          "ONLINE",
+          "ENABLED",
+          "ESTOP",
+          "TRIP",
+          "DM_FLT",
+          "AT_ZERO",
+          "TRQ_SAT",
+          "RAMPING"
+        ]
+      }
+    },
+    "controls": { "id": "controls", "kind": "controls" },
+    "terminal": { "id": "terminal", "kind": "terminal" }
+  },
+  "customSliders": [
+    {
+      "id": "target_rad",
+      "name": "Target Pitch (rad)",
+      "val": 0.0,
+      "min": -0.32,
+      "max": 1.02,
+      "step": 0.02,
+      "digits": 2,
+      "template": "AA 55 01 01 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "pos_kp",
+      "name": "Pos Kp",
+      "val": 6.0,
+      "min": 0.0,
+      "max": 25.0,
+      "step": 0.5,
+      "digits": 2,
+      "template": "AA 55 01 02 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "vel_kp",
+      "name": "Vel Kp",
+      "val": 0.4,
+      "min": 0.0,
+      "max": 3.0,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 03 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "vel_ki",
+      "name": "Vel Ki",
+      "val": 2.0,
+      "min": 0.0,
+      "max": 12.0,
+      "step": 0.2,
+      "digits": 2,
+      "template": "AA 55 01 04 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "kg_gravity",
+      "name": "Kg Gravity (Nm)",
+      "val": 0.0,
+      "min": 0.0,
+      "max": 3.5,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 05 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "torque_max",
+      "name": "Torque Max (Nm)",
+      "val": 3.0,
+      "min": 0.5,
+      "max": 6.0,
+      "step": 0.2,
+      "digits": 2,
+      "template": "AA 55 01 06 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    }
+  ],
+  "quickCommands": [
+    {
+      "id": "cmd_enable_zero",
+      "name": "使能并缓升至零位 (0°)",
+      "payload": "AA 55 02 03 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_enable_hold",
+      "name": "使能并保持当前角",
+      "payload": "AA 55 02 04 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_disable",
+      "name": "安全失能 (0xFD)",
+      "payload": "AA 55 02 05 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_estop",
+      "name": "E-STOP 急停",
+      "payload": "AA 55 02 01 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_clear_fault",
+      "name": "解除急停/清保护",
+      "payload": "AA 55 02 02 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    }
+  ]
+}

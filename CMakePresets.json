@@ -32,6 +32,14 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CALIPER_APP_MODE": "PITCH_ZERO_DEMO"
       }
+    },
+    {
+      "name": "PitchHoldDemo",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CALIPER_APP_MODE": "PITCH_HOLD_DEMO"
+      }
     }
   ],
   "buildPresets": [
@@ -46,6 +54,10 @@
     {
       "name": "PitchZeroDemo",
       "configurePreset": "PitchZeroDemo"
+    },
+    {
+      "name": "PitchHoldDemo",
+      "configurePreset": "PitchHoldDemo"
     }
   ]
 }
