@@ -40,6 +40,14 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CALIPER_APP_MODE": "PITCH_HOLD_DEMO"
       }
+    },
+    {
+      "name": "DmVelDemo",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CALIPER_APP_MODE": "DM_VEL_DEMO"
+      }
     }
   ],
   "buildPresets": [
@@ -58,6 +66,10 @@
     {
       "name": "PitchHoldDemo",
       "configurePreset": "PitchHoldDemo"
+    },
+    {
+      "name": "DmVelDemo",
+      "configurePreset": "DmVelDemo"
     }
   ]
 }
