@@ -292,7 +292,7 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .is_derivativeonfeedback_enabled = true,
       .is_antiwindup_enabled = true,
       .output_max = 6.0f,
-      .integral_max = 1.0f,
+      .integral_max = 2.0f,
   };
   tuning->gimbal.yaw_ff = (GimbalFeedforwardConfig){
       .enabled = true,
@@ -330,7 +330,7 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .is_derivativeonfeedback_enabled = true,
       .is_antiwindup_enabled = true,
       .output_max = 6.0f,
-      .integral_max = 1.2f,
+      .integral_max = 3.0f,
   };
   tuning->gimbal.pitch_ff = (GimbalFeedforwardConfig){
       .enabled = true,
@@ -375,7 +375,7 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .is_derivativeonfeedback_enabled = true,
       .is_antiwindup_enabled = true,
       .output_max = 6.0f,
-      .integral_max = 1.0f,
+      .integral_max = 2.0f,
   };
   tuning->shoot.dial_torque_max = 6.0f;
   tuning->shoot.dial_shot_duration_s = 0.0f;

@@ -149,7 +149,7 @@ uint32_t GimbalTaskInit(void)
       .inv_dt = (heater_dt > 0.0f) ? (1.0f / heater_dt) : 20.0f,
       .is_antiwindup_enabled = true,
       .output_max = 0.90f,
-      .integral_max = 20.0f,
+      .integral_max = 0.40f,
   };
   imu_cfg.is_heater_enabled = true;
   imu_cfg.heater_pid_config = &heater_pid_cfg;
