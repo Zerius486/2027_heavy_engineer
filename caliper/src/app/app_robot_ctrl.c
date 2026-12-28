@@ -1786,7 +1786,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     }
   }
   float total_budget =
-      PowerBudgetUpdate(&sys->power_budget, ref_limit, ref_buffer);
+      PowerBudgetUpdateRefereeOnly(&sys->power_budget, ref_limit, ref_buffer);
   float yaw_power =
       (sys->tuning.gimbal.yaw_powered_by_chassis && isfinite(yaw_est_power_w) &&
        yaw_est_power_w > 0.0f)

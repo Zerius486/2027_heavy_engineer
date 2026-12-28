@@ -208,6 +208,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .power_budget =
                 {
+                    .mode = kPowerModeRefereeOnly,
                     .referee_buffer_target = 40.0f,
                     .referee_buffer_danger = 15.0f,
                     .referee_buffer_kp = 2.0f,
@@ -240,7 +241,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .is_derivativeonfeedback_enabled = true,
                     .is_antiwindup_enabled = true,
                     .output_max = 6.0f,
-                    .integral_max = 1.0f,
+                    .integral_max = 2.0f,
                 },
             .use_ladrc_vel_loop = true,
             .yaw_vel_ladrc =
@@ -298,7 +299,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .is_derivativeonfeedback_enabled = true,
                     .is_antiwindup_enabled = true,
                     .output_max = 6.0f,
-                    .integral_max = 1.2f,
+                    .integral_max = 3.0f,
                 },
             .pitch_vel_ladrc =
                 {
@@ -367,7 +368,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .is_derivativeonfeedback_enabled = true,
                     .is_antiwindup_enabled = true,
                     .output_max = 6.0f,
-                    .integral_max = 1.0f,
+                    .integral_max = 2.0f,
                 },
             .dial_torque_max = 6.0f,
             .dial_shot_duration_s = 0.05f,

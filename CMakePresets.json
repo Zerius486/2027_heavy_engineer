@@ -26,27 +26,27 @@
       }
     },
     {
-      "name": "PitchZeroDemo",
+      "name": "BringupZeroDemo",
       "inherits": "default",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CALIPER_APP_MODE": "PITCH_ZERO_DEMO"
+        "CALIPER_APP_MODE": "BRINGUP_ZERO_DEMO"
       }
     },
     {
-      "name": "PitchHoldDemo",
+      "name": "BringupMotorDemo",
       "inherits": "default",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CALIPER_APP_MODE": "PITCH_HOLD_DEMO"
+        "CALIPER_APP_MODE": "BRINGUP_MOTOR_DEMO"
       }
     },
     {
-      "name": "DmVelDemo",
+      "name": "BringupAxisDemo",
       "inherits": "default",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CALIPER_APP_MODE": "DM_VEL_DEMO"
+        "CALIPER_APP_MODE": "BRINGUP_AXIS_DEMO"
       }
     }
   ],
@@ -60,16 +60,16 @@
       "configurePreset": "Release"
     },
     {
-      "name": "PitchZeroDemo",
-      "configurePreset": "PitchZeroDemo"
+      "name": "BringupZeroDemo",
+      "configurePreset": "BringupZeroDemo"
     },
     {
-      "name": "PitchHoldDemo",
-      "configurePreset": "PitchHoldDemo"
+      "name": "BringupMotorDemo",
+      "configurePreset": "BringupMotorDemo"
     },
     {
-      "name": "DmVelDemo",
-      "configurePreset": "DmVelDemo"
+      "name": "BringupAxisDemo",
+      "configurePreset": "BringupAxisDemo"
     }
   ]
 }

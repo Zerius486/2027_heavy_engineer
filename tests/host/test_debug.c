@@ -118,6 +118,7 @@ static void SetupRobotAndDebug(void)
   tuning.chassis.motor_temp_warn_c = 70.0f;
   tuning.chassis.motor_temp_max_c = 85.0f;
   tuning.chassis.power_budget = (PowerBudgetConfig){
+      .mode = kPowerModeRefereeOnly,
       .referee_buffer_target = 40.0f,
       .referee_buffer_danger = 15.0f,
       .referee_buffer_kp = 2.0f,
@@ -136,7 +137,7 @@ static void SetupRobotAndDebug(void)
       .sampling_time = 0.001f,
       .inv_dt = 1000.0f,
       .output_max = 6.0f,
-      .integral_max = 1.0f,
+      .integral_max = 2.0f,
   };
   tuning.gimbal.use_ladrc_vel_loop = true;
   tuning.gimbal.yaw_vel_ladrc = (DjiMotorLadrcConfig){60.0f, 15.0f, 25.0f, 1U};
@@ -156,7 +157,7 @@ static void SetupRobotAndDebug(void)
       .sampling_time = 0.001f,
       .inv_dt = 1000.0f,
       .output_max = 6.0f,
-      .integral_max = 1.2f,
+      .integral_max = 3.0f,
   };
   tuning.gimbal.pitch_ff = (GimbalFeedforwardConfig){
       .enabled = true,

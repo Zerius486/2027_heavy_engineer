@@ -7,18 +7,23 @@
 #include "bsp_critical.h"
 #include "stm32h7xx_hal.h"
 
-// SPI对象实例（.dma_buffer 为 NOLOAD 段，需运行时显式清零保护）
-SpiObject g_spi_object[kSpiNbr]
-    __attribute__((section(".dma_buffer"), aligned(32))) = {0};
-static bool s_spi_pool_inited = false;
-
-static void EnsureSpiPoolInitLocked(void)
+// 纯原始 DMA 收发缓冲区结构体，单独放入 Non-Cacheable .dma_buffer (NOLOAD) 并按 32B 对齐
+typedef struct
 {
-  if (!s_spi_pool_inited)
-  {
-    memset(g_spi_object, 0, sizeof(g_spi_object));
-    s_spi_pool_inited = true;
-  }
+  uint8_t rx[kSpiBufferSize] __attribute__((aligned(32)));
+  uint8_t tx[kSpiBufferSize] __attribute__((aligned(32)));
+} SpiDmaBuffer;
+
+// 控制元数据保留在 .bss（启动清零、可被 D-Cache 缓存，避免混入 NOLOAD 段）
+SpiObject g_spi_object[kSpiNbr] = {0};
+
+static SpiDmaBuffer s_spi_dma_buffers[kSpiNbr]
+    __attribute__((section(".dma_buffer"), aligned(32)));
+
+static void SpiBindBuffers(uint8_t index)
+{
+  g_spi_object[index].rx_buffer = s_spi_dma_buffers[index].rx;
+  g_spi_object[index].tx_buffer = s_spi_dma_buffers[index].tx;
 }
 
 /**
@@ -31,12 +36,6 @@ static uint8_t SpiIndex(SPI_HandleTypeDef *hspi)
   if (hspi == NULL)
   {
     return 0xFFU;
-  }
-  if (!s_spi_pool_inited)
-  {
-    uint32_t primask = BspEnterCritical();
-    EnsureSpiPoolInitLocked();
-    BspExitCritical(primask);
   }
   for (uint8_t i = 0U; i < (uint8_t)kSpiNbr; ++i)
   {
@@ -55,7 +54,6 @@ static uint8_t SpiFindOrAllocIndex(SPI_HandleTypeDef *hspi)
     return 0xFFU;
   }
   uint32_t primask = BspEnterCritical();
-  EnsureSpiPoolInitLocked();
   uint8_t empty_index = 0xFFU;
   for (uint8_t i = 0U; i < (uint8_t)kSpiNbr; ++i)
   {
@@ -72,6 +70,7 @@ static uint8_t SpiFindOrAllocIndex(SPI_HandleTypeDef *hspi)
   if (empty_index != 0xFFU)
   {
     g_spi_object[empty_index].hspi = hspi;
+    SpiBindBuffers(empty_index);
   }
   BspExitCritical(primask);
   return empty_index;
@@ -90,6 +89,7 @@ void SpiInit(SPI_HandleTypeDef *hspi, SpiRxCallback callback)
     return;
   }
 
+  SpiBindBuffers((uint8_t)index);
   g_spi_object[index].hspi = hspi;
   g_spi_object[index].rx_buffer_user = NULL;
   g_spi_object[index].transfer_length = 0;
@@ -108,7 +108,8 @@ void SpiTransmitReceive(SPI_HandleTypeDef *hspi, uint8_t *tx_data,
 {
   uint32_t index = SpiFindOrAllocIndex(hspi);
   if (index == 0xFFU || tx_data == NULL || length == 0U ||
-      length > kSpiBufferSize)
+      length > kSpiBufferSize || g_spi_object[index].tx_buffer == NULL ||
+      g_spi_object[index].rx_buffer == NULL)
   {
     return;
   }
@@ -121,6 +122,7 @@ void SpiTransmitReceive(SPI_HandleTypeDef *hspi, uint8_t *tx_data,
   }
 
   memcpy(g_spi_object[index].tx_buffer, tx_data, length);
+  __DMB();
   g_spi_object[index].rx_buffer_user = rx_data;
   g_spi_object[index].transfer_length = length;
   if (HAL_SPI_TransmitReceive_DMA(hspi, g_spi_object[index].tx_buffer,
@@ -160,19 +162,20 @@ void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 
   uint16_t transfer_length = g_spi_object[index].transfer_length;
   uint8_t *rx_buffer_user = g_spi_object[index].rx_buffer_user;
+  uint8_t *rx_buffer = g_spi_object[index].rx_buffer;
   SpiRxCallback callback = g_spi_object[index].callback;
-  if (rx_buffer_user != NULL && transfer_length > 0U)
+  if (rx_buffer_user != NULL && rx_buffer != NULL && transfer_length > 0U)
   {
-    memcpy(rx_buffer_user, g_spi_object[index].rx_buffer, transfer_length);
+    memcpy(rx_buffer_user, rx_buffer, transfer_length);
   }
 
   // 在调用用户回调前清空状态，避免回调内链式发起下一次 DMA 传输后被覆盖
   g_spi_object[index].rx_buffer_user = NULL;
   g_spi_object[index].transfer_length = 0;
 
-  if (callback != NULL)
+  if (callback != NULL && rx_buffer != NULL)
   {
-    callback(g_spi_object[index].rx_buffer, transfer_length);
+    callback(rx_buffer, transfer_length);
   }
 }
 

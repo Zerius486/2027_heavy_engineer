@@ -21,14 +21,15 @@
       { "name": "t_ms", "dataType": "u32", "endian": "le", "scale": 1 },
       { "name": "status_bits", "dataType": "u16", "endian": "le", "scale": 1 },
       { "name": "target_rad", "dataType": "f32", "endian": "le", "scale": 1 },
-      { "name": "pitch_rad", "dataType": "f32", "endian": "le", "scale": 1 },
-      { "name": "pitch_deg", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "axis_rad", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "axis_deg", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "omega", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "torque_cmd", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "torque_fb", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "pos_err_deg", "dataType": "f32", "endian": "le", "scale": 1 },
-      { "name": "kg_gravity", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "dm_err_code", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "temp_max", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "grav_ff", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "rx_count", "dataType": "u32", "endian": "le", "scale": 1 }
     ],
     "checksum": "crc16_modbus"
@@ -38,15 +39,16 @@
     "0": "t_ms",
     "1": "status_bits",
     "2": "target_rad",
-    "3": "pitch_rad",
-    "4": "pitch_deg",
+    "3": "axis_rad",
+    "4": "axis_deg",
     "5": "omega",
     "6": "torque_cmd",
     "7": "torque_fb",
     "8": "pos_err_deg",
-    "9": "kg_gravity",
+    "9": "dm_err_code",
     "10": "temp_max",
-    "11": "rx_count"
+    "11": "grav_ff",
+    "12": "rx_count"
   },
   "channelUnits": {
     "0": "ms",
@@ -58,9 +60,10 @@
     "6": "Nm",
     "7": "Nm",
     "8": "deg",
-    "9": "Nm",
+    "9": "code",
     "10": "°C",
-    "11": "cnt"
+    "11": "Nm",
+    "12": "cnt"
   },
   "derivedChannels": [],
   "scopeBindings": {
@@ -99,8 +102,8 @@
   ],
   "tabs": [
     {
-      "id": "tab_pitch_hold",
-      "title": "Pitch 零位保持",
+      "id": "tab_bringup_axis",
+      "title": "Pitch 单轴带护栏闭环",
       "preset": "standard",
       "layout": [
         { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
@@ -109,25 +112,25 @@
       ]
     }
   ],
-  "activeTabId": "tab_pitch_hold",
+  "activeTabId": "tab_bringup_axis",
   "widgets": {
     "scope_1": {
       "id": "scope_1",
       "kind": "scope",
-      "title": "Pitch 零位跟踪与力矩 (target/pitch/tau)",
+      "title": "Pitch 零位跟踪与力矩 (target/axis/tau)",
       "scopeChannels": [2, 3, 6, 7]
     },
     "gauge_1": {
       "id": "gauge_1",
       "kind": "stat_gauge",
-      "title": "零位保持数值与保护状态",
+      "title": "单轴闭环数值与保护状态",
       "gaugeConfig": {
         "cards": [
           { "ch": 3, "digits": 4 },
           { "ch": 4, "digits": 2 },
           { "ch": 6, "warnHigh": 2.5, "dangerHigh": 3.0, "warnLow": -2.5, "dangerLow": -3.0, "digits": 3 },
-          { "ch": 8, "warnHigh": 3.0, "dangerHigh": 10.0, "warnLow": -3.0, "dangerLow": -10.0, "digits": 2 },
-          { "ch": 5, "warnHigh": 5.0, "dangerHigh": 7.5, "warnLow": -5.0, "dangerLow": -7.5, "digits": 2 },
+          { "ch": 7, "warnHigh": 2.5, "dangerHigh": 3.0, "warnLow": -2.5, "dangerLow": -3.0, "digits": 3 },
+          { "ch": 9, "warnHigh": 2.0, "dangerHigh": 8.0, "digits": 0 },
           { "ch": 10, "warnHigh": 65.0, "dangerHigh": 75.0, "digits": 1 }
         ],
         "bitfieldEnabled": true,
@@ -138,7 +141,7 @@
           "ESTOP",
           "TRIP",
           "DM_FLT",
-          "AT_ZERO",
+          "AT_TGT",
           "TRQ_SAT",
           "RAMPING"
         ]
@@ -150,7 +153,7 @@
   "customSliders": [
     {
       "id": "target_rad",
-      "name": "Target Pitch (rad)",
+      "name": "Target Axis (rad)",
       "val": 0.0,
       "min": -0.32,
       "max": 1.02,
@@ -219,6 +222,20 @@
       "sendOnRelease": true
     },
     {
+      "id": "com_phase_rad",
+      "name": "Com Phase (rad)",
+      "val": 0.0,
+      "min": -3.14,
+      "max": 3.14,
+      "step": 0.02,
+      "digits": 2,
+      "template": "AA 55 01 06 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
       "id": "torque_max",
       "name": "Torque Max (Nm)",
       "val": 3.0,
@@ -226,7 +243,7 @@
       "max": 6.0,
       "step": 0.2,
       "digits": 2,
-      "template": "AA 55 01 06 {{val:f32_le}}",
+      "template": "AA 55 01 07 {{val:f32_le}}",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",

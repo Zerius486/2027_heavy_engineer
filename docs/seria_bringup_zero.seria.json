@@ -25,9 +25,10 @@
       { "name": "zero_angle", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "rel_rad", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "rel_deg", "dataType": "f32", "endian": "le", "scale": 1 },
-      { "name": "pitch_min", "dataType": "f32", "endian": "le", "scale": 1 },
-      { "name": "pitch_max", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "travel_min", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "travel_max", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "dm_err_code", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "temp_max", "dataType": "f32", "endian": "le", "scale": 1 },
       { "name": "rx_count", "dataType": "u32", "endian": "le", "scale": 1 }
     ],
@@ -42,11 +43,12 @@
     "4": "zero_angle",
     "5": "rel_rad",
     "6": "rel_deg",
-    "7": "pitch_min",
-    "8": "pitch_max",
+    "7": "travel_min",
+    "8": "travel_max",
     "9": "omega",
-    "10": "temp_max",
-    "11": "rx_count"
+    "10": "dm_err_code",
+    "11": "temp_max",
+    "12": "rx_count"
   },
   "channelUnits": {
     "0": "ms",
@@ -59,8 +61,9 @@
     "7": "rad",
     "8": "rad",
     "9": "rad/s",
-    "10": "°C",
-    "11": "cnt"
+    "10": "code",
+    "11": "°C",
+    "12": "cnt"
   },
   "derivedChannels": [],
   "scopeBindings": {
@@ -99,8 +102,8 @@
   ],
   "tabs": [
     {
-      "id": "tab_pitch_zero",
-      "title": "Pitch 零位标定",
+      "id": "tab_bringup_zero",
+      "title": "DM 零位与行程测算",
       "preset": "standard",
       "layout": [
         { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
@@ -109,26 +112,26 @@
       ]
     }
   ],
-  "activeTabId": "tab_pitch_zero",
+  "activeTabId": "tab_bringup_zero",
   "widgets": {
     "scope_1": {
       "id": "scope_1",
       "kind": "scope",
-      "title": "Pitch 角度与限位扫掠",
+      "title": "原始角 / 相对角 / 行程范围",
       "scopeChannels": [2, 5, 7, 8]
     },
     "gauge_1": {
       "id": "gauge_1",
       "kind": "stat_gauge",
-      "title": "零位标定数值与状态",
+      "title": "零位测算数值与状态位",
       "gaugeConfig": {
         "cards": [
+          { "ch": 2, "digits": 4 },
           { "ch": 4, "digits": 4 },
           { "ch": 5, "digits": 4 },
           { "ch": 7, "digits": 4 },
           { "ch": 8, "digits": 4 },
-          { "ch": 2, "digits": 4 },
-          { "ch": 6, "digits": 2 }
+          { "ch": 10, "warnHigh": 2.0, "dangerHigh": 8.0, "digits": 0 }
         ],
         "bitfieldEnabled": true,
         "bitfieldCh": 1,
@@ -151,7 +154,7 @@
   "quickCommands": [
     {
       "id": "cmd_sample_zero",
-      "name": "采水平零位 (25帧均值)",
+      "name": "采样当前位置为零位 (0.5s)",
       "payload": "AA 55 02 01 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -160,7 +163,7 @@
     },
     {
       "id": "cmd_reset_sweep",
-      "name": "重置限位扫掠",
+      "name": "重置行程极值记录",
       "payload": "AA 55 02 02 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -169,7 +172,7 @@
     },
     {
       "id": "cmd_toggle_dir",
-      "name": "切换方向 (+1/-1)",
+      "name": "翻转方向 (+1 / -1)",
       "payload": "AA 55 02 03 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -178,7 +181,7 @@
     },
     {
       "id": "cmd_clear_zero",
-      "name": "清除零位",
+      "name": "清除零位标定",
       "payload": "AA 55 02 04 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",

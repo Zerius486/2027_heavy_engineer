@@ -3,15 +3,15 @@
 ## Architecture & Layering
 
 - `stm32.toml` + `stm32cube_cli` (`stm32 gen`) owns `generated/` (HAL config, `linker.ld`, clock tree, GPIO/UART/SPI/TIM/FDCAN/DMA init, `hal_timebase_tim.c`, `stm32_it.c`). Never manually edit `generated/`.
-- `board/`: Board entry (`board_main.c` with `board_pre_init()` MPU setup and `main()`), FreeRTOS thread bootstrap (`board_rtos.c`), and `FreeRTOSConfig.h`.
-- `caliper/inc/bsp/` & `caliper/src/bsp/`: Hardware wrappers (`bsp_uart`, `bsp_spi`, `bsp_fdcan`, `bsp_iwdg`, `bsp_stream`, `bsp_profile`, `bsp_pwm`, `bsp_critical`).
+- `board/`: Board entry (`board_main.c` calling generated `board_init()`), FreeRTOS thread bootstrap (`board_rtos.c`), and `FreeRTOSConfig.h`.
+- `caliper/inc/bsp/` & `caliper/src/bsp/`: Hardware wrappers (`bsp_uart`, `bsp_spi`, `bsp_fdcan`, `bsp_iwdg`, `bsp_stream`, `bsp_profile`, `bsp_pwm`, `bsp_critical`). Control metadata lives in `.bss`; only raw DMA buffers sit in `.dma_buffer`.
 - `caliper/inc/device/` & `caliper/src/device/`: Peripheral drivers (`dev_dji_motor`, `dev_dm_motor`, `dev_lk_motor`, `dev_bmi088`, `dev_dji_dt7`) and unified lifecycle state machine (`dev_peripheral`). Every actuator or sensor driver MUST embed `PeripheralGuard` and force zero control/torque output when disabled, offline, or faulted.
 - `caliper/inc/algorithm/` & `caliper/src/algorithm/`: Pure C11, zero global mutable state, caller-allocated structs, SI units (`rad`, `rad/s`, `m`, `m/s`, `A`, `N·m`, `s`).
 - `caliper/inc/app/` & `caliper/src/app/`: Robot configuration, FreeRTOS task logic, referee system (`app_referee`, `REFEREE_MODE=RMUL|RMUC`, default `RMUL`), and vision protocol (aligned with `vernier`).
 
 ## Memory & Cache Rules (STM32H723VG)
 
-- `board_pre_init()` configures MPU before `board_init()` enables `I-Cache` and `D-Cache`.
+- `stm32.toml` declaratively owns `[mpu.regions.*]` and `zero_init = true` for `NOLOAD` sections; `stm32cube_cli v1.1.0` generates `board_core_init()` (`board_mpu_init()` -> `board_pre_init()` -> `board_zero_noload_sections()` -> `I-Cache`/`D-Cache` -> `HAL_Init()` -> `SystemClock_Config()`).
 - `RAM_D2` (`0x30000000`, `32 KB`) is configured by MPU as Normal Non-Cacheable. All `DMA1`/`DMA2` TX/RX buffers MUST be placed in `.dma_buffer` and aligned to 32-byte Cache Lines (`__attribute__((section(".dma_buffer"), aligned(32)))`). `DMA1`/`DMA2` cannot access `DTCM`.
 - High-frequency 1 kHz state objects (e.g. `g_bmi088`) should be placed in `.dtcmram` (`0x20000000`, `128 KB`). Never allocate multi-KB structs on FreeRTOS task stacks.
 
