@@ -162,10 +162,15 @@ static void SetupRobotAndDebug(void)
   tuning.gimbal.pitch_ff = (GimbalFeedforwardConfig){
       .enabled = true,
       .enable_velocity_ff = true,
+      .enable_dynamic_ff = true,
       .enable_gravity_ff = true,
+      .ka_acc = 0.035f,
       .kg_gravity = 0.8f,
       .gravity_zero_angle = 0.0f,
   };
+  GravityCompConfigInit(&tuning.gimbal.pitch_gravity_comp);
+  tuning.gimbal.pitch_gravity_comp.kg_gravity = 0.8f;
+  tuning.gimbal.pitch_gravity_comp.com_phase_rad = 0.0f;
   tuning.gimbal.pitch_td_r = 120.0f;
   tuning.gimbal.pitch_td_h = 0.015f;
   tuning.gimbal.dm_temp_warn_c = 70.0f;
@@ -368,6 +373,7 @@ static void TestRxResyncTuningRangeChecksAndActions(void)
   assert(DebugProtocolProcessRx(&g_robot) == 8U);
 
   assert(NearF(g_robot.pitch_ff.config.kg_gravity, 1.15f, 1e-5f));
+  assert(NearF(g_robot.tuning.gimbal.pitch_gravity_comp.kg_gravity, 1.15f, 1e-5f));
   assert(NearF(g_robot.yaw_td.r, 210.0f, 1e-5f));
   assert(NearF(g_robot.chassis_motors[0].state.ladrc_loop.omega_0, 120.0f, 1e-4f));
   assert(NearF(g_robot.chassis_motors[3].state.ladrc_loop.omega_c, 30.0f, 1e-4f));
@@ -410,6 +416,7 @@ static void TestRxResyncTuningRangeChecksAndActions(void)
   assert(DebugProtocolProcessRx(&g_robot) == 1U);
   assert(NearF(g_robot.yaw_pos_pid.kp, 12.0f, 1e-5f));
   assert(NearF(g_robot.pitch_ff.config.kg_gravity, 0.8f, 1e-5f));
+  assert(NearF(g_robot.tuning.gimbal.pitch_gravity_comp.kg_gravity, 0.8f, 1e-5f));
   assert(NearF(g_robot.yaw_td.r, 150.0f, 1e-5f));
   assert(NearF(g_robot.chassis_motors[0].state.ladrc_loop.omega_0, 80.0f, 1e-4f));
   assert(NearF(g_robot.chassis_motors[0].state.ladrc_loop.b0, 100.0f, 1e-4f));
@@ -478,6 +485,26 @@ static void TestRxResyncTuningRangeChecksAndActions(void)
   assert(NearF(g_robot.yaw_vel_ladrc.b0, 25.0f, 1e-4f));
   assert(NearF(g_robot.pitch_vel_ladrc.omega_c, 14.0f, 1e-4f));
   assert(NearF(DebugProtocolGetExciteAmp(), 0.15f, 1e-5f));
+
+  /* 6. Pitch ka_acc & gravity_zero sync to pitch_gravity_comp, range check & reset */
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamPitchKaAcc, 0.055f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamPitchGravityZero, 0.12f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 2U);
+  assert(NearF(g_robot.pitch_ff.config.ka_acc, 0.055f, 1e-5f));
+  assert(NearF(g_robot.tuning.gimbal.pitch_gravity_comp.com_phase_rad, 0.12f, 1e-5f));
+
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamPitchKaAcc, 0.25f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 0U);
+  assert(NearF(g_robot.pitch_ff.config.ka_acc, 0.055f, 1e-5f));
+
+  BuildCmdFrame(kDebugCmdAction, kDebugActionResetTuning, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 1U);
+  assert(NearF(g_robot.pitch_ff.config.ka_acc, 0.035f, 1e-5f));
+  assert(NearF(g_robot.tuning.gimbal.pitch_gravity_comp.com_phase_rad, 0.0f, 1e-5f));
 }
 
 int main(void)

@@ -90,6 +90,7 @@ typedef enum
   kDebugParamPitchVelOmegaC = 0x19U,
   kDebugParamPitchVelB0 = 0x1AU,
   kDebugParamExciteAmp = 0x1BU,
+  kDebugParamPitchKaAcc = 0x1CU,
 } DebugParamId;
 
 // kDebugCmdAction 对应的动作 ID

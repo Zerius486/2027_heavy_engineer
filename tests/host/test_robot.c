@@ -2017,6 +2017,179 @@ static void TestChassisYawJointPowerBudget(void)
   assert(isfinite(g_test_robot.dial_vel_pid.error_sum));
 }
 
+static void TestPitchGravityLinkageAndTdAccelFf(void)
+{
+  const float deg2rad = (float)M_PI / 180.0f;
+  const GravityCompConfig pitch_gcomp = {
+      .enable_gravity = true,
+      .kg_gravity = 2.9588f,
+      .com_phase_rad = 0.11868f,
+      .spring_mode = kSpringCompLinkage,
+      .linkage_r1 = 0.058630f,
+      .linkage_r2 = 0.023171f,
+      .linkage_angle_offset = -1.243871f,
+      .linkage_rest_length = 0.0300f,
+      .linkage_stiffness = 1960.0f,
+      .linkage_preload = 0.0f,
+      .linkage_torque_sign = 1.0f,
+      .linkage_tension_only = true,
+      .output_limit = 4.0f,
+  };
+
+  /* 1. Flat gravity + TF10 spring linkage (no double-counting even if pitch_ff.enable_gravity_ff=true) */
+  for (int dup_flag = 0; dup_flag < 2; ++dup_flag)
+  {
+    SetupRobot();
+    g_test_robot.tuning.gimbal.pitch_gravity_comp = pitch_gcomp;
+    g_test_robot.tuning.gimbal.pitch_ff.enable_gravity_ff = (dup_flag == 1);
+    g_test_robot.pitch_ff.config.enable_gravity_ff = (dup_flag == 1);
+    g_test_robot.tuning.gimbal.pitch_ff.kg_gravity = pitch_gcomp.kg_gravity;
+    g_test_robot.pitch_ff.config.kg_gravity = pitch_gcomp.kg_gravity;
+    g_test_robot.tuning.gimbal.pitch_ff.gravity_zero_angle =
+        pitch_gcomp.com_phase_rad;
+    g_test_robot.pitch_ff.config.gravity_zero_angle =
+        pitch_gcomp.com_phase_rad;
+
+    HostSetTick(100U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    HostAdvanceTick(1U);
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    assert(NearF(g_test_robot.pitch_torque_cmd, 1.77463f, 0.02f));
+  }
+
+  /* 2. 3D roll=20 deg side slope scales only gravity while keeping spring torque invariant */
+  {
+    SetupRobot();
+    g_test_robot.tuning.gimbal.pitch_gravity_comp = pitch_gcomp;
+    g_test_robot.tuning.gimbal.pitch_ff.enable_gravity_ff = false;
+    g_test_robot.pitch_ff.config.enable_gravity_ff = false;
+
+    Bmi088Object imu = {0};
+    PeripheralGuardInit(&imu.guard, "bmi088", kPeripheralTypeImu, 20U, &imu,
+                        NULL);
+    HostSetTick(100U);
+    PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+    PeripheralGuardEnable(&imu.guard);
+    imu.is_inited = true;
+    imu.is_imu_enabled = true;
+    imu.is_data_ready = true;
+    imu.euler.roll = 20.0f * deg2rad;
+    imu.euler.pitch = 0.0f;
+    imu.euler.yaw = 0.0f;
+
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    HostAdvanceTick(1U);
+    PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    float expected_3d = 2.93799f * cosf(20.0f * deg2rad) - 1.16335f;
+    assert(NearF(g_test_robot.pitch_torque_cmd, expected_3d, 0.02f));
+  }
+
+  /* 3. TD inertial acceleration FF in both LADRC and PID modes */
+  for (int use_ladrc = 1; use_ladrc >= 0; --use_ladrc)
+  {
+    float torque_no_dyn = 0.0f;
+    float torque_with_dyn = 0.0f;
+    float accel_ff_seen = 0.0f;
+    float accel_filt_seen = 0.0f;
+    float fh_seen = 0.0f;
+
+    for (int dyn_on = 0; dyn_on < 2; ++dyn_on)
+    {
+      SetupRobot();
+      g_test_robot.tuning.gimbal.use_ladrc_vel_loop = (use_ladrc == 1);
+      g_test_robot.tuning.gimbal.pitch_ff.enable_gravity_ff = false;
+      g_test_robot.pitch_ff.config.enable_gravity_ff = false;
+      g_test_robot.tuning.gimbal.pitch_ff.enable_dynamic_ff = (dyn_on == 1);
+      g_test_robot.pitch_ff.config.enable_dynamic_ff = (dyn_on == 1);
+      g_test_robot.tuning.gimbal.pitch_ff.ka_acc = 0.035f;
+      g_test_robot.pitch_ff.config.ka_acc = 0.035f;
+      g_test_robot.tuning.gimbal.pitch_ff.acc_ff_limit = 40.0f;
+      g_test_robot.pitch_ff.config.acc_ff_limit = 40.0f;
+      g_test_robot.tuning.gimbal.pitch_ff.lpf_cutoff_hz = 30.0f;
+      g_test_robot.pitch_ff.config.lpf_cutoff_hz = 30.0f;
+
+      HostSetTick(100U);
+      FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+      FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+      RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+      RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+      RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+      HostAdvanceTick(1U);
+      RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+
+      g_test_robot.pitch_target = 0.30f;
+      for (int t = 0; t < 15; ++t)
+      {
+        HostAdvanceTick(1U);
+        FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+        RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+        RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+        RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+      }
+      if (dyn_on == 0)
+      {
+        torque_no_dyn = g_test_robot.pitch_torque_cmd;
+      }
+      else
+      {
+        torque_with_dyn = g_test_robot.pitch_torque_cmd;
+        fh_seen = g_test_robot.pitch_td.fh;
+        accel_filt_seen = g_test_robot.pitch_ff.accel_filtered;
+        accel_ff_seen = g_test_robot.pitch_ff.last_output.accel_ff;
+      }
+    }
+    assert(fh_seen > 1.0f);
+    assert(accel_filt_seen > 0.0f && accel_filt_seen <= 40.0f + 1e-4f);
+    assert(torque_with_dyn > torque_no_dyn + 0.1f);
+    if (use_ladrc == 0)
+    {
+      assert(NearF(accel_ff_seen, 0.035f * accel_filt_seen, 1e-4f));
+      assert(accel_ff_seen <= 1.40f + 1e-4f);
+    }
+  }
+
+  /* 4. Soft-limit clamping on pitch_pos_ref zeroes pitch_ref_accel */
+  {
+    SetupRobot();
+    g_test_robot.tuning.gimbal.pitch_ff.enable_gravity_ff = false;
+    g_test_robot.pitch_ff.config.enable_gravity_ff = false;
+    g_test_robot.tuning.gimbal.pitch_ff.enable_dynamic_ff = true;
+    g_test_robot.pitch_ff.config.enable_dynamic_ff = true;
+    g_test_robot.tuning.gimbal.pitch_ff.acc_ff_limit = 40.0f;
+    g_test_robot.pitch_ff.config.acc_ff_limit = 40.0f;
+    g_test_robot.tuning.gimbal.pitch_ff.lpf_cutoff_hz = 0.0f;
+    g_test_robot.pitch_ff.config.lpf_cutoff_hz = 0.0f;
+
+    HostSetTick(100U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.48f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    HostAdvanceTick(1U);
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+
+    g_test_robot.pitch_target = g_test_robot.gimbal_cfg.pitch_max;
+    g_test_robot.pitch_td.x1 = g_test_robot.gimbal_cfg.pitch_max + 0.05f;
+    g_test_robot.pitch_td.x2 = 0.5f;
+    g_test_robot.pitch_td.fh = 50.0f;
+    HostAdvanceTick(1U);
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    assert(NearF(g_test_robot.pitch_ff.accel_filtered, 0.0f, 1e-6f));
+  }
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -2039,5 +2212,6 @@ int main(void)
   TestVisionAutoAimArbitrationAndFireControl();
   TestDialQuinticTrajectory();
   TestChassisYawJointPowerBudget();
+  TestPitchGravityLinkageAndTdAccelFf();
   return 0;
 }

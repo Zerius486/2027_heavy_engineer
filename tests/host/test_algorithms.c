@@ -112,15 +112,25 @@ static void TestPidAndTd(void)
   assert(NearF(pid.raw_output, 0.0f, 1e-6f));
   assert(!pid.is_saturated);
 
-  /* Nonlinear TD step convergence */
+  /* Nonlinear TD step convergence and bounded acceleration output fh */
   TdNlObject td_nl;
   TdNlInit(&td_nl, 50.0f, 0.01f);
+  assert(NearF(td_nl.fh, 0.0f, 1e-6f));
+  bool saw_nonzero_fh = false;
   for (int i = 0; i < 600; ++i)
   {
     TdNlUpdate(&td_nl, -1.5f, 0.002f);
+    assert(isfinite(td_nl.fh));
+    assert(fabsf(td_nl.fh) <= 50.0f + 1e-3f);
+    if (fabsf(td_nl.fh) > 1.0f)
+    {
+      saw_nonzero_fh = true;
+    }
   }
+  assert(saw_nonzero_fh);
   assert(NearF(td_nl.x1, -1.5f, 1e-2f));
   assert(NearF(td_nl.x2, 0.0f, 1e-2f));
+  assert(NearF(td_nl.fh, 0.0f, 1e-1f));
 }
 
 static void TestFilters(void)
@@ -879,6 +889,40 @@ static void TestGravityCompAndCrcModbus(void)
   tcfg.output_limit = 1.0f;
   GravityCompOutput ocl = GravityCompCalculate(&tcfg, 1.0f);
   assert(NearF(ocl.total_torque, 1.0f, 1e-5f));
+
+  /* 2027 heavy-engineer calibrated Pitch gravity + TF10 spring linkage */
+  GravityCompConfig hcfg;
+  GravityCompConfigInit(&hcfg);
+  hcfg.enable_gravity = true;
+  hcfg.kg_gravity = 2.9588f;
+  hcfg.com_phase_rad = 0.11868f;
+  hcfg.spring_mode = kSpringCompLinkage;
+  hcfg.linkage_r1 = 0.058630f;
+  hcfg.linkage_r2 = 0.023171f;
+  hcfg.linkage_angle_offset = -1.243871f;
+  hcfg.linkage_rest_length = 0.0300f;
+  hcfg.linkage_stiffness = 1960.0f;
+  hcfg.linkage_preload = 0.0f;
+  hcfg.linkage_torque_sign = 1.0f;
+  hcfg.linkage_tension_only = true;
+  hcfg.output_limit = 4.0f;
+
+  const float deg2rad = (float)M_PI / 180.0f;
+  GravityCompOutput hz = GravityCompCalculate(&hcfg, 0.0f);
+  assert(NearF(hz.gravity_torque, 2.93799f, 1e-3f));
+  assert(NearF(hz.spring_torque, -1.16335f, 1e-3f));
+  assert(NearF(hz.total_torque, 1.77463f, 1e-3f));
+
+  GravityCompOutput hlo = GravityCompCalculate(&hcfg, -38.86f * deg2rad);
+  assert(NearF(hlo.total_torque, 1.07793f, 1e-3f));
+
+  GravityCompOutput hhi = GravityCompCalculate(&hcfg, 62.54f * deg2rad);
+  assert(NearF(hhi.total_torque, 0.97753f, 1e-3f));
+
+  float roll20 = 20.0f * deg2rad;
+  GravityCompOutput h3d = GravityCompCalculate3D(&hcfg, 0.0f, 0.0f, cosf(roll20));
+  assert(NearF(h3d.gravity_torque, hz.gravity_torque * cosf(roll20), 1e-3f));
+  assert(NearF(h3d.spring_torque, hz.spring_torque, 1e-5f));
 
   /* Standard CRC16-Modbus vector: "123456789" -> 0x4B37 */
   const uint8_t vec[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};

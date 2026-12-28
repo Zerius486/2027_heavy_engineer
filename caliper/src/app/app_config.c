@@ -312,15 +312,37 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 {
                     .enabled = true,
                     .enable_velocity_ff = true,
-                    .enable_dynamic_ff = false,
-                    .enable_gravity_ff = true,
+                    .enable_dynamic_ff = true,
+                    .enable_gravity_ff = false, // 由 pitch_gravity_comp 统一计算重力与弹簧连杆，避免双算
                     .kv_vel = 0.85f,
+                    .ka_acc = 0.035f,          // 保守约 60% CAD 估算惯量（0.045~0.065 kg·m^2），供 PID 分支使用
+                    .kv_viscous = 0.0f,
+                    .kc_coulomb = 0.0f,
                     .coulomb_smooth_omega = 0.1f,
-                    .kg_gravity = 0.8f,        // TBD：枪管水平配重实测力矩 (Nm)
-                    .gravity_zero_angle = 0.0f,// TBD：重心相对机构零位偏角 (rad)
+                    .kg_gravity = 2.9588f,     // 与 pitch_gravity_comp 同步
+                    .gravity_zero_angle = 0.11868f, // +6.80 deg，与 pitch_gravity_comp 同步
                     .omega_ff_limit = 12.0f,
+                    .acc_ff_limit = 40.0f,     // 限制 TD ±120 rad/s^2 切换尖峰
                     .output_ff_limit = 4.0f,
-                    .lpf_cutoff_hz = 50.0f,
+                    .lpf_cutoff_hz = 30.0f,
+                },
+            // 2027 重装实测：m=4.977kg, r=60.6208mm, phi_CoM=+6.80°(+0.11868rad),
+            // 1×TF10 黄弹簧 (L0=100mm, k=1960 N/m), 120mm 光轴 + 10mm 上套筒 => L_seat=130mm, L_rest_eff=30mm
+            .pitch_gravity_comp =
+                {
+                    .enable_gravity = true,
+                    .kg_gravity = 2.9588f,
+                    .com_phase_rad = 0.11868f,
+                    .spring_mode = kSpringCompLinkage,
+                    .linkage_r1 = 0.058630f,
+                    .linkage_r2 = 0.023171f,
+                    .linkage_angle_offset = -1.243871f,
+                    .linkage_rest_length = 0.0300f,
+                    .linkage_stiffness = 1960.0f,
+                    .linkage_preload = 0.0f,
+                    .linkage_torque_sign = 1.0f,
+                    .linkage_tension_only = true,
+                    .output_limit = 4.0f,
                 },
             .pitch_td_r = 120.0f,
             .pitch_td_h = 0.015f,

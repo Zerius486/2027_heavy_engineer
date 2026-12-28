@@ -274,6 +274,7 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     {
       sys->yaw_td.x1 = sys->yaw_target;
       sys->yaw_td.x2 = 0.0f;
+      sys->yaw_td.fh = 0.0f;
     }
     break;
 
@@ -289,6 +290,7 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     {
       sys->yaw_td.x1 = sys->yaw_target;
       sys->yaw_td.x2 = 0.0f;
+      sys->yaw_td.fh = 0.0f;
     }
     break;
 
@@ -326,13 +328,14 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     break;
 
   case kDebugParamPitchKgGravity:
-    if (!InRange(value, 0.0f, 4.0f))
+    if (!InRange(value, 0.0f, 4.5f))
     {
       ok = false;
       break;
     }
     sys->tuning.gimbal.pitch_ff.kg_gravity = value;
     sys->pitch_ff.config.kg_gravity = value;
+    sys->tuning.gimbal.pitch_gravity_comp.kg_gravity = value;
     break;
 
   case kDebugParamPitchGravityZero:
@@ -343,6 +346,17 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     }
     sys->tuning.gimbal.pitch_ff.gravity_zero_angle = value;
     sys->pitch_ff.config.gravity_zero_angle = value;
+    sys->tuning.gimbal.pitch_gravity_comp.com_phase_rad = value;
+    break;
+
+  case kDebugParamPitchKaAcc:
+    if (!InRange(value, 0.0f, 0.20f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.pitch_ff.ka_acc = value;
+    sys->pitch_ff.config.ka_acc = value;
     break;
 
   case kDebugParamPitchTdR:
@@ -357,6 +371,7 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     {
       sys->pitch_td.x1 = sys->pitch_target;
       sys->pitch_td.x2 = 0.0f;
+      sys->pitch_td.fh = 0.0f;
     }
     break;
 
@@ -595,6 +610,7 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     sys->tuning.gimbal.pitch_vel_pid = def->gimbal.pitch_vel_pid;
     sys->tuning.gimbal.pitch_vel_ladrc = def->gimbal.pitch_vel_ladrc;
     sys->tuning.gimbal.pitch_ff = def->gimbal.pitch_ff;
+    sys->tuning.gimbal.pitch_gravity_comp = def->gimbal.pitch_gravity_comp;
     sys->tuning.gimbal.pitch_td_r = def->gimbal.pitch_td_r;
     sys->tuning.gimbal.pitch_td_h = def->gimbal.pitch_td_h;
     sys->tuning.chassis.wheel_ladrc = def->chassis.wheel_ladrc;
@@ -648,6 +664,7 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     {
       sys->yaw_td.x1 = sys->yaw_target;
       sys->yaw_td.x2 = 0.0f;
+      sys->yaw_td.fh = 0.0f;
     }
 
     sys->pitch_td.r =
@@ -662,6 +679,7 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     {
       sys->pitch_td.x1 = sys->pitch_target;
       sys->pitch_td.x2 = 0.0f;
+      sys->pitch_td.fh = 0.0f;
     }
 
     for (uint8_t i = 0U; i < (uint8_t)kAppWheelCount; ++i)
@@ -752,8 +770,10 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     sys->pitch_target = pitch_rel;
     sys->yaw_td.x1 = yaw_fb;
     sys->yaw_td.x2 = 0.0f;
+    sys->yaw_td.fh = 0.0f;
     sys->pitch_td.x1 = pitch_rel;
     sys->pitch_td.x2 = 0.0f;
+    sys->pitch_td.fh = 0.0f;
     BspExitCritical(primask);
     return true;
   }

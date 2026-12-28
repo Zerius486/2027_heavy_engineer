@@ -267,6 +267,14 @@ static void ResetTdNlState(TdNlObject *td, float pos)
   }
   td->x1 = isfinite(pos) ? pos : 0.0f;
   td->x2 = 0.0f;
+  td->fh = 0.0f;
+}
+
+static bool HasPitchGravityCompConfig(const GravityCompConfig *cfg)
+{
+  return (cfg != NULL) &&
+         (cfg->enable_gravity || (cfg->spring_mode != kSpringCompNone) ||
+          (cfg->custom_spring_fn != NULL));
 }
 
 static float ComputeCascadeTorque(PidObject *pos_pid, PidObject *vel_pid,
@@ -1309,6 +1317,7 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
               : vision.yaw_acceleration;
       sys->yaw_td.x1 = sys->yaw_target;
       sys->yaw_td.x2 = yaw_ref_omega;
+      sys->yaw_td.fh = yaw_ref_accel;
     }
 
     if (pitch_active)
@@ -1330,6 +1339,7 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
               : vision.pitch_acceleration;
       sys->pitch_td.x1 = sys->pitch_target;
       sys->pitch_td.x2 = pitch_ref_omega;
+      sys->pitch_td.fh = pitch_ref_accel;
     }
 
     if (yaw_active && pitch_active && vision.mode == 2U &&
@@ -1418,11 +1428,21 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
         TdNlUpdate(&sys->pitch_td, sys->pitch_target, dt);
         pitch_pos_ref = sys->pitch_td.x1;
         pitch_ref_omega = sys->pitch_td.x2;
+        if (sys->pitch_ff.config.enabled &&
+            sys->pitch_ff.config.enable_dynamic_ff)
+        {
+          pitch_ref_accel = sys->pitch_td.fh;
+        }
       }
       if (sys->gimbal_cfg.pitch_max > sys->gimbal_cfg.pitch_min)
       {
-        pitch_pos_ref = MathClamp(pitch_pos_ref, sys->gimbal_cfg.pitch_min,
-                                  sys->gimbal_cfg.pitch_max);
+        float clamped_ref = MathClamp(pitch_pos_ref, sys->gimbal_cfg.pitch_min,
+                                      sys->gimbal_cfg.pitch_max);
+        if (clamped_ref != pitch_pos_ref)
+        {
+          pitch_pos_ref = clamped_ref;
+          pitch_ref_accel = 0.0f;
+        }
       }
     }
   }
@@ -1498,8 +1518,42 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   {
     GimbalFeedforwardOutput pitch_ff_out = GimbalFeedforwardCalculate(
         &sys->pitch_ff, pitch_ref_omega, pitch_ref_accel, pitch_rel, dt);
-    if (use_3d_gravity && sys->pitch_ff.config.enabled &&
-        sys->pitch_ff.config.enable_gravity_ff)
+    if (sys->pitch_ff.config.enabled &&
+        HasPitchGravityCompConfig(&gcfg->pitch_gravity_comp))
+    {
+      GravityCompOutput gcomp =
+          use_3d_gravity
+              ? GravityCompCalculate3D(&gcfg->pitch_gravity_comp, pitch_rel,
+                                       grav_z_x, grav_z_z)
+              : GravityCompCalculate(&gcfg->pitch_gravity_comp, pitch_rel);
+      if (sys->pitch_ff.config.enable_gravity_ff)
+      {
+        float z0 = isfinite(sys->pitch_ff.config.gravity_zero_angle)
+                       ? sys->pitch_ff.config.gravity_zero_angle
+                       : 0.0f;
+        float kg = isfinite(sys->pitch_ff.config.kg_gravity)
+                       ? sys->pitch_ff.config.kg_gravity
+                       : 0.0f;
+        pitch_ff_out.dist_ff -= kg * cosf(pitch_rel + z0);
+      }
+      pitch_ff_out.dist_ff += gcomp.total_torque;
+      if (sys->pitch_ff.config.output_ff_limit > 0.0f)
+      {
+        pitch_ff_out.dist_ff =
+            MathClamp(pitch_ff_out.dist_ff,
+                      -sys->pitch_ff.config.output_ff_limit,
+                      sys->pitch_ff.config.output_ff_limit);
+      }
+      float total_ff = pitch_ff_out.accel_ff + pitch_ff_out.dist_ff;
+      if (sys->pitch_ff.config.output_ff_limit > 0.0f)
+      {
+        total_ff = MathClamp(total_ff, -sys->pitch_ff.config.output_ff_limit,
+                             sys->pitch_ff.config.output_ff_limit);
+      }
+      pitch_ff_out.output_ff = total_ff;
+    }
+    else if (use_3d_gravity && sys->pitch_ff.config.enabled &&
+             sys->pitch_ff.config.enable_gravity_ff)
     {
       float z0 = isfinite(sys->pitch_ff.config.gravity_zero_angle)
                      ? sys->pitch_ff.config.gravity_zero_angle
@@ -1522,9 +1576,11 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
 
     if (gcfg->use_ladrc_vel_loop)
     {
+      float pitch_ladrc_accel_ff =
+          sys->pitch_ff.config.enabled ? sys->pitch_ff.accel_filtered : 0.0f;
       pitch_torque = ComputeCascadeLadrcTorque(
           &sys->pitch_pos_pid, &sys->pitch_vel_ladrc, pitch_pos_ref, pitch_rel,
-          pitch_rel_omega, pitch_ff_out.omega_ff, pitch_ref_accel,
+          pitch_rel_omega, pitch_ff_out.omega_ff, pitch_ladrc_accel_ff,
           pitch_ff_out.dist_ff, pitch_torque_limit);
     }
     else

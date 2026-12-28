@@ -16,6 +16,7 @@ void TdNlInit(TdNlObject *td_nl, float r, float h)
   }
   td_nl->x1 = 0.0f;
   td_nl->x2 = 0.0f;
+  td_nl->fh = 0.0f;
   td_nl->r = (isfinite(r) && r > 0.0f) ? r : 0.0f;
   td_nl->h = (isfinite(h) && h > 0.0f) ? h : 0.0f;
 }
@@ -74,6 +75,7 @@ void TdNlUpdate(TdNlObject *td_nl, float input, float dt)
   }
   float h = td_nl->h < dt ? dt : td_nl->h;
   float fh = Fhan(td_nl->x1 - input, td_nl->x2, td_nl->r, h);
+  td_nl->fh = fh;
   float x1_dot = td_nl->x2;
   float x2_dot = fh;
   td_nl->x1 += x1_dot * dt;

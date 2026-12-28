@@ -5,6 +5,7 @@ typedef struct
 {
   float x1; // 跟踪信号
   float x2; // 跟踪信号微分
+  float fh; // 最速控制综合函数输出（平滑加速度 rad/s^2）
   float r;  // 跟踪加速度上限
   float h;  // 滤波时间（s），不小于采样时间
 } TdNlObject;

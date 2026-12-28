@@ -61,6 +61,39 @@
 #ifndef BRINGUP_AXIS_MAX_RAD
 #define BRINGUP_AXIS_MAX_RAD 0.50f
 #endif
+#ifndef BRINGUP_GRAV_KG
+#define BRINGUP_GRAV_KG 0.0f
+#endif
+#ifndef BRINGUP_GRAV_COM_PHASE_RAD
+#define BRINGUP_GRAV_COM_PHASE_RAD 0.0f
+#endif
+#ifndef BRINGUP_SPRING_MODE
+#define BRINGUP_SPRING_MODE kSpringCompNone
+#endif
+#ifndef BRINGUP_LINKAGE_R1
+#define BRINGUP_LINKAGE_R1 0.0f
+#endif
+#ifndef BRINGUP_LINKAGE_R2
+#define BRINGUP_LINKAGE_R2 0.0f
+#endif
+#ifndef BRINGUP_LINKAGE_OFFSET
+#define BRINGUP_LINKAGE_OFFSET 0.0f
+#endif
+#ifndef BRINGUP_LINKAGE_REST_LEN
+#define BRINGUP_LINKAGE_REST_LEN 0.0f
+#endif
+#ifndef BRINGUP_LINKAGE_STIFFNESS
+#define BRINGUP_LINKAGE_STIFFNESS 0.0f
+#endif
+#ifndef BRINGUP_LINKAGE_PRELOAD
+#define BRINGUP_LINKAGE_PRELOAD 0.0f
+#endif
+#ifndef BRINGUP_LINKAGE_SIGN
+#define BRINGUP_LINKAGE_SIGN 1.0f
+#endif
+#ifndef BRINGUP_LINKAGE_TENSION_ONLY
+#define BRINGUP_LINKAGE_TENSION_ONLY true
+#endif
 
 static const float kRadToDeg = 57.2957795130823208768f;
 static const float kAxisTripMarginRad = 0.12f;
@@ -317,6 +350,17 @@ static void BringupAxisTask(void *argument)
   s_ramp.value = 0.0f;
 
   GravityCompConfigInit(&s_grav_cfg);
+  s_grav_cfg.kg_gravity = BRINGUP_GRAV_KG;
+  s_grav_cfg.com_phase_rad = BRINGUP_GRAV_COM_PHASE_RAD;
+  s_grav_cfg.spring_mode = BRINGUP_SPRING_MODE;
+  s_grav_cfg.linkage_r1 = BRINGUP_LINKAGE_R1;
+  s_grav_cfg.linkage_r2 = BRINGUP_LINKAGE_R2;
+  s_grav_cfg.linkage_angle_offset = BRINGUP_LINKAGE_OFFSET;
+  s_grav_cfg.linkage_rest_length = BRINGUP_LINKAGE_REST_LEN;
+  s_grav_cfg.linkage_stiffness = BRINGUP_LINKAGE_STIFFNESS;
+  s_grav_cfg.linkage_preload = BRINGUP_LINKAGE_PRELOAD;
+  s_grav_cfg.linkage_torque_sign = BRINGUP_LINKAGE_SIGN;
+  s_grav_cfg.linkage_tension_only = BRINGUP_LINKAGE_TENSION_ONLY;
   s_grav_cfg.output_limit = s_torque_max;
 
   DmMotorServiceConfigInit(&s_svc_cfg);

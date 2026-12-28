@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "alg_feedforward.h"
+#include "alg_gravity_comp.h"
 #include "alg_kinetics.h"
 #include "alg_pid.h"
 #include "alg_power.h"
@@ -171,6 +172,7 @@ typedef struct
   PidConfig pitch_vel_pid;          // Pitch 速度内环 PID（rad/s -> Nm）
   DjiMotorLadrcConfig pitch_vel_ladrc; // Pitch 速度内环 1 阶 LADRC 参数
   GimbalFeedforwardConfig pitch_ff; // Pitch 双级前馈配置（含重力补偿）
+  GravityCompConfig pitch_gravity_comp; // Pitch 重力与 TF10 弹簧连杆补偿配置
   float pitch_td_r;                 // Pitch 目标跟踪微分器加速度上限（rad/s^2，<=0 关闭）
   float pitch_td_h;                 // Pitch 目标跟踪微分器滤波时间（s，<=0 关闭）
   float pitch_torque_max;           // Pitch MIT 输出力矩限幅（Nm）
