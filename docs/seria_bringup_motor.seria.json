@@ -1,5 +1,6 @@
 {
-  "version": "1.3.1",
+  "version": "1.4.0",
+  "profileName": "2027 重装 — DM 匀速与纯力矩诊断",
   "locale": "zh-CN",
   "theme": "light",
   "sourceKind": "serial",
@@ -96,9 +97,10 @@
   },
   "activePreset": "standard",
   "layout": [
-    { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
-    { "i": "controls", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
-    { "i": "gauge_1", "x": 0, "y": 13, "w": 24, "h": 12, "minW": 6, "minH": 6 }
+    { "i": "scope_1", "x": 0, "y": 0, "w": 15, "h": 13, "minW": 8, "minH": 6 },
+    { "i": "gauge_1", "x": 0, "y": 13, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+    { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 13, "minW": 6, "minH": 7 },
+    { "i": "segments", "x": 15, "y": 13, "w": 9, "h": 7, "minW": 6, "minH": 6 }
   ],
   "tabs": [
     {
@@ -106,9 +108,10 @@
       "title": "DM 匀速与纯力矩诊断",
       "preset": "standard",
       "layout": [
-        { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
-        { "i": "controls", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
-        { "i": "gauge_1", "x": 0, "y": 13, "w": 24, "h": 12, "minW": 6, "minH": 6 }
+        { "i": "scope_1", "x": 0, "y": 0, "w": 15, "h": 13, "minW": 8, "minH": 6 },
+        { "i": "gauge_1", "x": 0, "y": 13, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+        { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 13, "minW": 6, "minH": 7 },
+        { "i": "segments", "x": 15, "y": 13, "w": 9, "h": 7, "minW": 6, "minH": 6 }
       ]
     }
   ],
@@ -148,6 +151,7 @@
       }
     },
     "controls": { "id": "controls", "kind": "controls" },
+    "segments": { "id": "segments", "kind": "segments", "title": "扫速与摩擦分段" },
     "terminal": { "id": "terminal", "kind": "terminal" }
   },
   "customSliders": [
@@ -236,46 +240,37 @@
       "sendOnRelease": true
     }
   ],
-  "quickCommands": [
+  "parameterPresets": [
     {
-      "id": "cmd_enable_pos",
-      "name": "使能并正转 (+2 rad/s)",
-      "payload": "AA 55 02 03 00 00 00 00",
-      "mode": "hex",
-      "lineEnding": "none",
-      "checksum": "crc16_modbus",
-      "intervalMs": 0
+      "id": "preset_slow_id",
+      "name": "低速辨识 (+2 rad/s)",
+      "color": "default",
+      "autoSplitSegment": "sweep_2rads",
+      "values": { "target_vel": 2.0, "vel_kp": 0.2, "vel_ki": 1.5, "torque_max": 2.0 }
     },
     {
-      "id": "cmd_enable_neg",
-      "name": "使能并反转 (-2 rad/s)",
-      "payload": "AA 55 02 04 00 00 00 00",
-      "mode": "hex",
-      "lineEnding": "none",
-      "checksum": "crc16_modbus",
-      "intervalMs": 0
+      "id": "preset_mid_id",
+      "name": "中速辨识 (+6 rad/s)",
+      "color": "primary",
+      "autoSplitSegment": "sweep_6rads",
+      "values": { "target_vel": 6.0, "vel_kp": 0.2, "vel_ki": 1.5, "torque_max": 2.5 }
     },
     {
-      "id": "cmd_enable_torque",
-      "name": "切换纯力矩诊断模式",
-      "payload": "AA 55 02 07 00 00 00 00",
-      "mode": "hex",
-      "lineEnding": "none",
-      "checksum": "crc16_modbus",
-      "intervalMs": 0
-    },
-    {
-      "id": "cmd_ramp_stop",
-      "name": "斜坡停转/归零力矩",
-      "payload": "AA 55 02 05 00 00 00 00",
-      "mode": "hex",
-      "lineEnding": "none",
-      "checksum": "crc16_modbus",
-      "intervalMs": 0
-    },
+      "id": "preset_rev_id",
+      "name": "反向辨识 (-4 rad/s)",
+      "color": "warning",
+      "autoSplitSegment": "sweep_neg4rads",
+      "values": { "target_vel": -4.0, "vel_kp": 0.2, "vel_ki": 1.5, "torque_max": 2.5 }
+    }
+  ],
+  "debugButtons": [
     {
       "id": "cmd_disable",
       "name": "安全失能 (0xFD)",
+      "group": "安全控制",
+      "kind": "trigger",
+      "color": "warning",
+      "hotkey": "alt+0",
       "payload": "AA 55 02 06 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -285,6 +280,9 @@
     {
       "id": "cmd_estop",
       "name": "E-STOP 急停",
+      "group": "安全控制",
+      "kind": "trigger",
+      "color": "danger",
       "payload": "AA 55 02 01 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -294,7 +292,70 @@
     {
       "id": "cmd_clear_fault",
       "name": "解除急停/清保护",
+      "group": "安全控制",
+      "kind": "trigger",
+      "color": "default",
+      "confirm": true,
       "payload": "AA 55 02 02 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_enable_pos",
+      "name": "使能并正转 (+2 rad/s)",
+      "group": "速度闭环",
+      "kind": "trigger",
+      "color": "success",
+      "hotkey": "alt+1",
+      "confirm": true,
+      "autoSplitSegment": "vel_pos2",
+      "payload": "AA 55 02 03 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_enable_neg",
+      "name": "使能并反转 (-2 rad/s)",
+      "group": "速度闭环",
+      "kind": "trigger",
+      "color": "primary",
+      "hotkey": "alt+2",
+      "confirm": true,
+      "autoSplitSegment": "vel_neg2",
+      "payload": "AA 55 02 04 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_ramp_stop",
+      "name": "斜坡停转/归零力矩",
+      "group": "速度闭环",
+      "kind": "trigger",
+      "color": "default",
+      "hotkey": "alt+3",
+      "autoSplitSegment": "ramp_stop",
+      "payload": "AA 55 02 05 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_enable_torque",
+      "name": "切换纯力矩诊断模式",
+      "group": "力矩诊断",
+      "kind": "trigger",
+      "color": "warning",
+      "hotkey": "alt+4",
+      "confirm": true,
+      "autoSplitSegment": "open_torque",
+      "payload": "AA 55 02 07 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",

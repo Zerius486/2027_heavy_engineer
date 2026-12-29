@@ -1,5 +1,6 @@
 {
-  "version": "1.3.1",
+  "version": "1.4.0",
+  "profileName": "2027 重装 — Pitch 单轴带护栏闭环",
   "locale": "zh-CN",
   "theme": "light",
   "sourceKind": "serial",
@@ -96,9 +97,10 @@
   },
   "activePreset": "standard",
   "layout": [
-    { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
-    { "i": "controls", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
-    { "i": "gauge_1", "x": 0, "y": 13, "w": 24, "h": 12, "minW": 6, "minH": 6 }
+    { "i": "scope_1", "x": 0, "y": 0, "w": 15, "h": 13, "minW": 8, "minH": 6 },
+    { "i": "gauge_1", "x": 0, "y": 13, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+    { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 13, "minW": 6, "minH": 7 },
+    { "i": "segments", "x": 15, "y": 13, "w": 9, "h": 7, "minW": 6, "minH": 6 }
   ],
   "tabs": [
     {
@@ -106,9 +108,10 @@
       "title": "Pitch 单轴带护栏闭环",
       "preset": "standard",
       "layout": [
-        { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
-        { "i": "controls", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
-        { "i": "gauge_1", "x": 0, "y": 13, "w": 24, "h": 12, "minW": 6, "minH": 6 }
+        { "i": "scope_1", "x": 0, "y": 0, "w": 15, "h": 13, "minW": 8, "minH": 6 },
+        { "i": "gauge_1", "x": 0, "y": 13, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+        { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 13, "minW": 6, "minH": 7 },
+        { "i": "segments", "x": 15, "y": 13, "w": 9, "h": 7, "minW": 6, "minH": 6 }
       ]
     }
   ],
@@ -148,6 +151,7 @@
       }
     },
     "controls": { "id": "controls", "kind": "controls" },
+    "segments": { "id": "segments", "kind": "segments", "title": "单轴调参分段" },
     "terminal": { "id": "terminal", "kind": "terminal" }
   },
   "customSliders": [
@@ -250,20 +254,55 @@
       "sendOnRelease": true
     }
   ],
-  "quickCommands": [
+  "parameterPresets": [
     {
-      "id": "cmd_enable_zero",
-      "name": "使能并缓升至零位 (0°)",
-      "payload": "AA 55 02 03 00 00 00 00",
+      "id": "preset_bench_safe",
+      "name": "保守台架初值",
+      "color": "default",
+      "autoSplitSegment": "gain_safe",
+      "values": { "pos_kp": 6.0, "vel_kp": 0.4, "vel_ki": 2.0, "kg_gravity": 2.96, "com_phase_rad": 0.12, "torque_max": 3.0 }
+    },
+    {
+      "id": "preset_bench_std",
+      "name": "标准闭环增益",
+      "color": "primary",
+      "autoSplitSegment": "gain_std",
+      "values": { "pos_kp": 10.0, "vel_kp": 0.55, "vel_ki": 2.5, "kg_gravity": 2.96, "com_phase_rad": 0.12, "torque_max": 4.0 }
+    },
+    {
+      "id": "preset_zero_target",
+      "name": "回到水平零位 (0°)",
+      "color": "success",
+      "autoSplitSegment": "target_0deg",
+      "values": { "target_rad": 0.0 }
+    }
+  ],
+  "debugButtons": [
+    {
+      "id": "cmd_enable_hold",
+      "name": "使能并保持当前角",
+      "group": "闭环使能",
+      "kind": "trigger",
+      "color": "success",
+      "hotkey": "alt+1",
+      "confirm": true,
+      "autoSplitSegment": "axis_hold",
+      "payload": "AA 55 02 04 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",
       "intervalMs": 0
     },
     {
-      "id": "cmd_enable_hold",
-      "name": "使能并保持当前角",
-      "payload": "AA 55 02 04 00 00 00 00",
+      "id": "cmd_enable_zero",
+      "name": "使能并缓升至零位 (0°)",
+      "group": "闭环使能",
+      "kind": "trigger",
+      "color": "primary",
+      "hotkey": "alt+2",
+      "confirm": true,
+      "autoSplitSegment": "axis_zero",
+      "payload": "AA 55 02 03 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",
@@ -272,6 +311,10 @@
     {
       "id": "cmd_disable",
       "name": "安全失能 (0xFD)",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "warning",
+      "hotkey": "alt+0",
       "payload": "AA 55 02 05 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -281,6 +324,9 @@
     {
       "id": "cmd_estop",
       "name": "E-STOP 急停",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "danger",
       "payload": "AA 55 02 01 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -290,6 +336,10 @@
     {
       "id": "cmd_clear_fault",
       "name": "解除急停/清保护",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "default",
+      "confirm": true,
       "payload": "AA 55 02 02 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",

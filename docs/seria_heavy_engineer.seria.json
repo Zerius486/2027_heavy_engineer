@@ -1,5 +1,6 @@
 {
-  "version": "1.3.1",
+  "version": "1.4.0",
+  "profileName": "2027 重装工程 — 整车调试工作台",
   "locale": "zh-CN",
   "theme": "light",
   "sourceKind": "serial",
@@ -142,10 +143,10 @@
   },
   "activePreset": "standard",
   "layout": [
-    { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
-    { "i": "metrics", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
-    { "i": "gauge_1", "x": 0, "y": 13, "w": 14, "h": 12, "minW": 6, "minH": 6 },
-    { "i": "controls", "x": 14, "y": 13, "w": 10, "h": 12, "minW": 6, "minH": 7 }
+    { "i": "scope_1", "x": 0, "y": 0, "w": 15, "h": 13, "minW": 8, "minH": 6 },
+    { "i": "gauge_1", "x": 0, "y": 13, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+    { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 13, "minW": 6, "minH": 7 },
+    { "i": "segments", "x": 15, "y": 13, "w": 9, "h": 7, "minW": 6, "minH": 6 }
   ],
   "tabs": [
     {
@@ -153,10 +154,10 @@
       "title": "云台调参",
       "preset": "standard",
       "layout": [
-        { "i": "scope_1", "x": 0, "y": 0, "w": 16, "h": 13, "minW": 8, "minH": 6 },
-        { "i": "metrics", "x": 16, "y": 0, "w": 8, "h": 13, "minW": 6, "minH": 7 },
-        { "i": "gauge_1", "x": 0, "y": 13, "w": 14, "h": 12, "minW": 6, "minH": 6 },
-        { "i": "controls", "x": 14, "y": 13, "w": 10, "h": 12, "minW": 6, "minH": 7 }
+        { "i": "scope_1", "x": 0, "y": 0, "w": 15, "h": 13, "minW": 8, "minH": 6 },
+        { "i": "gauge_1", "x": 0, "y": 13, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+        { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 13, "minW": 6, "minH": 7 },
+        { "i": "segments", "x": 15, "y": 13, "w": 9, "h": 7, "minW": 6, "minH": 6 }
       ]
     },
     {
@@ -164,10 +165,21 @@
       "title": "底盘与姿态",
       "preset": "analysis",
       "layout": [
-        { "i": "scope_2", "x": 0, "y": 0, "w": 14, "h": 13, "minW": 8, "minH": 6 },
-        { "i": "xy_1", "x": 14, "y": 0, "w": 10, "h": 13, "minW": 6, "minH": 7 },
-        { "i": "attitude", "x": 0, "y": 13, "w": 12, "h": 12, "minW": 6, "minH": 7 },
-        { "i": "fft", "x": 12, "y": 13, "w": 12, "h": 12, "minW": 8, "minH": 6 }
+        { "i": "scope_2", "x": 0, "y": 0, "w": 14, "h": 10, "minW": 8, "minH": 6 },
+        { "i": "xy_1", "x": 14, "y": 0, "w": 10, "h": 10, "minW": 6, "minH": 7 },
+        { "i": "attitude", "x": 0, "y": 10, "w": 12, "h": 10, "minW": 6, "minH": 7 },
+        { "i": "fft", "x": 12, "y": 10, "w": 12, "h": 10, "minW": 8, "minH": 6 }
+      ]
+    },
+    {
+      "id": "tab_metrics",
+      "title": "阶跃指标与终端",
+      "preset": "terminal_deck",
+      "layout": [
+        { "i": "scope_1", "x": 0, "y": 0, "w": 15, "h": 13, "minW": 8, "minH": 6 },
+        { "i": "metrics", "x": 15, "y": 0, "w": 9, "h": 13, "minW": 6, "minH": 7 },
+        { "i": "segments", "x": 0, "y": 13, "w": 12, "h": 7, "minW": 6, "minH": 6 },
+        { "i": "terminal", "x": 12, "y": 13, "w": 12, "h": 7, "minW": 6, "minH": 5 }
       ]
     }
   ],
@@ -239,6 +251,7 @@
     "fft": { "id": "fft", "kind": "fft" },
     "attitude": { "id": "attitude", "kind": "attitude" },
     "controls": { "id": "controls", "kind": "controls" },
+    "segments": { "id": "segments", "kind": "segments", "title": "激励与调参分段" },
     "terminal": { "id": "terminal", "kind": "terminal" }
   },
   "customSliders": [
@@ -579,10 +592,66 @@
       "sendOnRelease": true
     }
   ],
-  "quickCommands": [
+  "parameterPresets": [
+    {
+      "id": "preset_gimbal_safe",
+      "name": "云台保守初值",
+      "color": "default",
+      "autoSplitSegment": "gimbal_safe",
+      "values": {
+        "yaw_pos_kp": 10.0,
+        "yaw_vel_omega_0": 50.0,
+        "yaw_vel_omega_c": 12.0,
+        "yaw_vel_b0": 28.0,
+        "pitch_pos_kp": 10.0,
+        "pitch_vel_omega_0": 50.0,
+        "pitch_vel_omega_c": 12.0,
+        "pitch_vel_b0": 28.0
+      }
+    },
+    {
+      "id": "preset_gimbal_std",
+      "name": "云台标准 LADRC",
+      "color": "primary",
+      "autoSplitSegment": "gimbal_std",
+      "values": {
+        "yaw_pos_kp": 12.0,
+        "yaw_vel_omega_0": 60.0,
+        "yaw_vel_omega_c": 15.0,
+        "yaw_vel_b0": 25.0,
+        "pitch_pos_kp": 14.0,
+        "pitch_vel_omega_0": 60.0,
+        "pitch_vel_omega_c": 14.0,
+        "pitch_vel_b0": 25.0,
+        "pitch_kg_gravity": 2.96,
+        "pitch_ka_acc": 0.035
+      }
+    },
+    {
+      "id": "preset_gimbal_fast",
+      "name": "云台激进跟踪",
+      "color": "warning",
+      "autoSplitSegment": "gimbal_fast",
+      "values": {
+        "yaw_pos_kp": 16.0,
+        "yaw_vel_omega_0": 80.0,
+        "yaw_vel_omega_c": 20.0,
+        "yaw_vel_b0": 22.0,
+        "pitch_pos_kp": 18.0,
+        "pitch_vel_omega_0": 80.0,
+        "pitch_vel_omega_c": 18.0,
+        "pitch_vel_b0": 20.0
+      }
+    }
+  ],
+  "debugButtons": [
     {
       "id": "cmd_estop",
       "name": "E-STOP 急停",
+      "group": "安全与故障",
+      "kind": "trigger",
+      "color": "danger",
+      "hotkey": "alt+0",
       "payload": "AA 55 02 01 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -592,6 +661,10 @@
     {
       "id": "cmd_clear_estop",
       "name": "解除急停",
+      "group": "安全与故障",
+      "kind": "trigger",
+      "color": "warning",
+      "confirm": true,
       "payload": "AA 55 02 02 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -601,6 +674,9 @@
     {
       "id": "cmd_clear_fault",
       "name": "DM4310 清错",
+      "group": "安全与故障",
+      "kind": "trigger",
+      "color": "default",
       "payload": "AA 55 02 03 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -610,34 +686,12 @@
     {
       "id": "cmd_reset_tuning",
       "name": "恢复默认参数",
+      "group": "安全与故障",
+      "kind": "trigger",
+      "color": "warning",
+      "confirm": true,
+      "autoSplitSegment": "reset_defaults",
       "payload": "AA 55 02 04 00 00 00 00",
-      "mode": "hex",
-      "lineEnding": "none",
-      "checksum": "crc16_modbus",
-      "intervalMs": 0
-    },
-    {
-      "id": "cmd_rate_500",
-      "name": "遥测 500 Hz",
-      "payload": "AA 55 01 14 00 00 00 40",
-      "mode": "hex",
-      "lineEnding": "none",
-      "checksum": "crc16_modbus",
-      "intervalMs": 0
-    },
-    {
-      "id": "cmd_rate_200",
-      "name": "遥测 200 Hz",
-      "payload": "AA 55 01 14 00 00 A0 40",
-      "mode": "hex",
-      "lineEnding": "none",
-      "checksum": "crc16_modbus",
-      "intervalMs": 0
-    },
-    {
-      "id": "cmd_rate_100",
-      "name": "遥测 100 Hz",
-      "payload": "AA 55 01 14 00 00 20 41",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",
@@ -646,6 +700,11 @@
     {
       "id": "cmd_step_yaw",
       "name": "Yaw 阶跃激励",
+      "group": "阶跃激励",
+      "kind": "trigger",
+      "color": "primary",
+      "hotkey": "alt+1",
+      "autoSplitSegment": "step_yaw",
       "payload": "AA 55 02 05 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -655,6 +714,11 @@
     {
       "id": "cmd_step_pitch",
       "name": "Pitch 阶跃激励",
+      "group": "阶跃激励",
+      "kind": "trigger",
+      "color": "success",
+      "hotkey": "alt+2",
+      "autoSplitSegment": "step_pitch",
       "payload": "AA 55 02 06 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
@@ -664,7 +728,47 @@
     {
       "id": "cmd_cancel_step",
       "name": "取消激励",
+      "group": "阶跃激励",
+      "kind": "trigger",
+      "color": "default",
+      "hotkey": "alt+3",
       "payload": "AA 55 02 07 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_rate_500",
+      "name": "遥测 500 Hz",
+      "group": "遥测频率",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 01 14 00 00 00 40",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_rate_200",
+      "name": "遥测 200 Hz",
+      "group": "遥测频率",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 01 14 00 00 A0 40",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_rate_100",
+      "name": "遥测 100 Hz",
+      "group": "遥测频率",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 01 14 00 00 20 41",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",
