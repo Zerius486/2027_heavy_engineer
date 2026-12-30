@@ -107,7 +107,7 @@ elseif(CALIPER_APP_MODE STREQUAL "BRINGUP_AXIS_DEMO")
     # 注入 2027 重装实测 Pitch 标定参数，保持 demos/bringup_axis/bringup_axis_demo.c 与上游零差异
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         BRINGUP_MOTOR_DIR=-1
-        BRINGUP_AXIS_ZERO_ANGLE=2.8688f
+        BRINGUP_AXIS_ZERO_ANGLE=2.9142f
         BRINGUP_AXIS_MIN_RAD=-0.34f
         BRINGUP_AXIS_MAX_RAD=1.06f
         BRINGUP_GRAV_KG=2.9588f
