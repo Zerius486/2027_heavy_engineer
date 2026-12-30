@@ -1,96 +1,135 @@
-# Caliper
+# 2027 重装工程机器人电控固件 (`2027_heavy_engineer`)
 
-面向 RoboMaster 机器人底层控制的 **零 CubeMX 依赖** STM32H723 嵌入式控制框架（与自瞄上位机框架 [`vernier`](https://github.com/Zerius486/vernier) 双端协同）。
+基于 `caliper` 架构的 **零 CubeMX 依赖** STM32H723VG 单板电控固件。整车采用**单控板固连底盘、经滑环直连云台上部、无超级电容（仅裁判系统功率预算）**架构，与自瞄上位机 [`vernier`](https://github.com/Zerius486/vernier) 及上位机调试工作台 `seria` v1.4.0 协同工作。
+
+---
+
+## 硬件拓扑与联调进度
+
+### 子系统状态总览
+
+| 子系统 | 总线 / 外设 | 状态 | 说明 |
+| --- | :---: | :---: | --- |
+| **云台上部（Pitch + 双摩擦轮）** | `FDCAN3`（经滑环） | **✅ 已完成** | Pitch 零位/软限位/PID/前馈及双摩擦轮映射与 LADRC 均已在台架验证定版 |
+| 板载 IMU（BMI088） | `SPI2` + `TIM3_CH4` 恒温 | **✅ 已验证在线** | 固连底盘，用于底盘 Yaw 补偿与 3D 坡面重力投影；Pitch 速度环仅用电机编码器 |
+| 云台塔台下侧（Yaw + 拨弹盘） | `FDCAN2`（不过滑环） | 🚧 待联调 | 2× DM4310 MIT 模式 |
+| 底盘（4× M3508 麦轮） | `FDCAN1` | 🚧 待联调 | 4× M3508（19:1 减速箱）1 阶 LADRC + 裁判功率分配 |
+| 遥控器 / 裁判系统 / 调试串口 | `UART5` / `USART1` / `UART7` | 🚧 联调中 | `UART7` `921600` 对接 `seria` Custom Struct 双向协议 |
+
+### 整车电机 ID 与参数映射
+
+源自 [caliper/src/app/app_config.c](caliper/src/app/app_config.c)：
+
+| 机构 / 电机 | 总线 | 型号 / 减速比 | 发送 ID | 反馈 ID | 方向 | 关键定版参数 / 备注 |
+| --- | :---: | :---: | :---: | :---: | :---: | --- |
+| **Pitch** (`gimbal_pitch`) | `FDCAN3` | DM4310（MIT, 1:1） | `0x02` | `0x12` | `-1.0` | **✅** `zero_angle = 2.8410f`；临时软限位 `-0.27..+1.13 rad` |
+| **左摩擦轮** (`kAppFrictionLeft`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x202` | `+1.0` | **✅** 实测物理左轮（C620 ID 2），向前出弹为正 |
+| **右摩擦轮** (`kAppFrictionRight`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x201` | `-1.0` | **✅** 实测物理右轮（C620 ID 1），向前出弹为正 |
+| **Yaw** (`gimbal_yaw`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x01` | `0x11` | `+1.0` | TBD 零位；上位机：`1:MIT` / `1M` / `PMAX=12.5, VMAX=30, TMAX=10` |
+| **拨弹盘** (`shoot_dial`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x03` | `0x13` | `+1.0` | TBD 零位；上位机配置同 Yaw |
+| **底盘 LF / LB / RB / RF** | `FDCAN1` | M3508（19:1 减速箱） | `0x200` | `0x201..0x204` | `+1 / +1 / -1 / -1` | 4× M3508 组发 |
+
+### 云台（`FDCAN3`）已定版参数
+
+- **Pitch 零位与限位**：实测水平零位 `zero_angle = 2.8410f`（`direction = -1.0` 时水平原始角 `raw = -2.8410`）；无下盖板临时软限位 `pitch_min = -0.27f`、`pitch_max = 1.13f`。
+- **Pitch 串级 PID 与摩擦前馈**：`pitch_pos_pid.kp = 21.5f`、`pitch_vel_pid.kp = 1.25f`、`pitch_vel_pid.ki = 2.0f`（稳态误差 `0.01°~0.03°`，避开 `>= 1.6` 时的 50 Hz 锯齿区）；库仑摩擦前馈 `pitch_ff.kc_coulomb = 0.10f`（实测 `0.153 ± 0.016 N·m` 的 ~65% 保守补偿）。
+- **Pitch 重力 + TF10 弹簧连杆补偿**：满配重模型 `kg_gravity = 2.9588f`、`com_phase_rad = 0.11868f`（`+6.80°`），连杆 `r1 = 0.058630 m`、`r2 = 0.023171 m`、`offset = -1.243871 rad`、`rest_length = 0.0300 m`、`k = 1960 N/m`（空配重全行程拟合 `1.603 ± 0.021 N·m`，验证连杆曲线一致性）。
+- **Pitch 动态前馈**：启用惯性加速度前馈 `ka_acc = 0.035f`（供 PID 分支使用；`pitch_vel_ladrc` 保留待实车复核）。
+- **双摩擦轮 1 阶 LADRC**：`omega_0 = 80.0f`、`omega_c = 20.0f`、`b0 = 530.0f`（三段斜坡实测辨识，全速段峰值电流降低 63%，`650 rad/s` 稳态波动 `std ≈ 1.0 rad/s`，左右同步差 `< 0.1 rad/s`）。
+- **后续机械收尾**：待下盖板及整机配重装全后，复测 Pitch 下限位（预期放宽至约 `-0.65f`）并微调满配重 `kg_gravity`。
 
 ---
 
 ## 核心特性
 
-- **零 `.ioc` / CubeMX 依赖**：由 [`stm32cube_cli`](https://github.com/Zerius486/stm32cube_cli) 读取 [stm32.toml](stm32.toml) 按需拉取官方 HAL/CMSIS 并在 `generated/` 生成时钟树、外设/DMA 初始化与链接脚本，仓库彻底移除庞大的 `Drivers/` 与 `USER CODE` 注释。
-- **D-Cache + DMA 硬件一致性保护**：`board_pre_init()` 在开启 I-Cache / D-Cache 前配置 MPU，将 `RAM_D2`（`0x30000000`, `32 KB`）设为 Non-Cacheable，同时屏蔽外部 FMC/OCTOSPI 推测访问以防 AXI 死锁；6 路串口（含 2 路 RS485 硬件 DE 流控、1 路 SBUS 仅接收）RX 全部采用 `DMA_CIRCULAR` 无 FIFO 环形接收。
+- **零 `.ioc` / CubeMX 依赖**：由 [`stm32cube_cli`](https://github.com/Zerius486/stm32cube_cli)（`v1.1.0`）读取 [stm32.toml](stm32.toml) 生成 `generated/`（时钟树、外设/DMA、`linker.ld`、`board_core_init()` 与声明式 `[mpu.regions.*]` / `zero_init = true`）。
+- **D-Cache + DMA 硬件一致性保护**：`board_core_init()` 在启用 I-Cache / D-Cache 前完成 MPU 配置与 `NOLOAD` 段清零；`RAM_D2`（`0x30000000`, `32 KB`）设为 Normal Non-Cacheable，所有 DMA1/DMA2 缓冲区放入 `.dma_buffer` 并 32 字节对齐；外部 FMC/OCTOSPI 区域屏蔽推测访问以防 AXI 死锁。
+- **单板固连底盘 IMU 架构**：板载 BMI088（驻留 `.dtcmram`）提供底盘姿态与角速度，用于 Yaw 世界系补偿和 3D 坡面重力投影；Pitch 速度环直接使用 DM4310 编码器角速度 `pitch_rel_omega`。
 - **分层模块化 C11 架构**：
-  - `caliper/inc/bsp` & `caliper/src/bsp`：UART（DMA 环形收发 + 动态波特率）、SPI（BMI088）、FDCAN（1/2/3）、PWM、IWDG、环形流、耗时分析与临界区原语；
-  - `caliper/inc/device` & `caliper/src/device`：DJI/DM/LK 电机、BMI088 IMU、DT7 遥控器与统一外设守护状态机 `PeripheralGuard`（断连/失能强制零输出）；
-  - `caliper/inc/algorithm` & `caliper/src/algorithm`：纯 C11 矩阵运算、6 维 IMU EKF、Joseph 协方差卡尔曼、PID/ZOH LADRC/Fhan TD/DOB/前馈、功率分配、底盘动力学解算与在线系统辨识（`alg_sysid`）；
-  - `caliper/inc/app` & `caliper/src/app`：FreeRTOS 多任务调度（`Manager` / `Gimbal` / `Chassis` / `Shoot`）、RoboMaster 裁判系统（`RMUL`/`RMUC` 编译期切换）与对齐 `vernier` 的视觉火控协议。
-- **主机 C11 白盒测试**：提供零硬件依赖的主机桩环境（`tests/host/`），覆盖外设守护、电机/IMU/遥控驱动、RMUL/RMUC 协议、控制算法与 LADRC。
+  - `caliper/inc/bsp` & `caliper/src/bsp`：UART（Circular DMA 环形收发 + 动态波特率）、SPI、FDCAN（1/2/3）、PWM、IWDG、环形流、耗时剖析与临界区原语；
+  - `caliper/inc/device` & `caliper/src/device`：DJI/DM/LK 电机、BMI088 IMU、DT7 遥控器与统一外设守护状态机 `PeripheralGuard`（断连/失能/故障强制零输出）；
+  - `caliper/inc/algorithm` & `caliper/src/algorithm`：纯 C11 矩阵运算、IMU EKF、PID / ZOH LADRC / Fhan TD / 重力与弹簧连杆补偿（`alg_gravity_comp`）/ 前馈 / 功率分配 / 底盘动力学与在线系统辨识；
+  - `caliper/inc/app` & `caliper/src/app`：FreeRTOS 多任务（`Manager` / `Gimbal` / `Chassis` / `Shoot`）、裁判系统（`RMUL`/`RMUC` 编译期切换）、视觉协议（对齐 `vernier`）与 `seria` 双向调试协议（`app_debug` / `app_seria_link`）。
+- **主机 C11 白盒测试**：`tests/host/` 提供 12 项零硬件依赖主机测试（覆盖外设守护、驱动、RMUL/RMUC 协议、控制算法、LADRC、`app_seria_link`、整车逻辑与调试协议）。
 
 ---
 
 ## 目录结构
 
 ```text
-caliper/
-├── stm32.toml                       # 声明式硬件配置（时钟、TIM6 时基、AXISRAM/RAM_D2、外设与 DMA）
-├── CMakeLists.txt                   # 顶层构建（接入 generated/stm32_generated.cmake + FreeRTOS）
-├── CMakePresets.json                # Debug / Release Ninja 预设
-├── board/
-│   ├── board_main.c                 # board_pre_init() MPU 配置与 main() 内核启动
-│   ├── board_rtos.c                 # FreeRTOS 线程创建与溢出/分配失败钩子
-│   └── FreeRTOSConfig.h             # FreeRTOS 内核与 CMSIS-RTOS v2 配置
+2027_heavy_engineer/
+├── stm32.toml                       # 声明式硬件配置（时钟、MPU、NOLOAD 清零、外设与 DMA）
+├── CMakeLists.txt                   # 顶层构建（整车固件 + 4 个 Bring-up Demo）
+├── CMakePresets.json                # Debug / Release / Bringup*Demo Ninja 预设
+├── board/                           # 板级启动、FreeRTOS 线程创建与内核配置
 ├── caliper/
 │   ├── inc/                         # 公共头文件（bsp / device / algorithm / app）
 │   └── src/                         # 对应实现源码（bsp / device / algorithm / app）
-├── third_party/                     # 独立管理的 FreeRTOS 第三方源码
-├── tests/host/                      # 主机 C11 白盒桩测试（RMUL / RMUC）
-└── docs/                            # 算法、应用接入手册与架构图
+├── demos/
+│   ├── bringup_zero/                # DM4310 零位与行程测算 Demo（无控制）
+│   ├── bringup_motor/               # DM4310 匀速与纯力矩诊断 Demo
+│   ├── bringup_axis/                # 单轴带护栏闭环 + 重力/弹簧连杆补偿 Demo
+│   └── bringup_friction/            # 无遥控双摩擦轮 1 阶 LADRC 调参 Demo
+├── third_party/                     # FreeRTOS 源码
+├── tests/host/                      # 主机 C11 白盒桩测试（12 项，含 RMUL / RMUC）
+└── docs/                            # 算法/应用手册、状态机图与 seria v1.4.0 工作区配置
 ```
 
 ---
 
-## 快速构建与烧录
+## 快速构建、Demo 预设与测试
 
 ### 1. 环境准备
 
 - 编译工具链：`arm-none-eabi-gcc`、`cmake` (>= 3.22)、`ninja`
-- 代码生成与全流程 CLI：`stm32cube_cli`（>= `v0.2.0`）
+- 代码生成与全流程 CLI：`stm32cube_cli`（`v1.1.0`）
 
 ```bash
-uv tool install git+https://github.com/Zerius486/stm32cube_cli.git@v0.2.0
+uv tool install git+https://github.com/Zerius486/stm32cube_cli.git@v1.1.0
 stm32 doctor
 ```
 
-### 2. 生成 BSP、编译与体积分析
+### 2. 生成 BSP 与编译整车固件
 
 ```bash
-# 1. 从 stm32.toml 生成 HAL 配置、外设/DMA 初始化与链接脚本到 generated/
 stm32 gen
+stm32 build          # Debug
+stm32 build -r       # Release
+stm32 size --top 15
 
-# 2. 编译 Debug（或加 -r 编译 Release）
-stm32 build
-stm32 build -r
-
-# 3. 编译 RMUC 裁判系统协议变体
+# 编译 RMUC 裁判系统协议变体
 cmake -B build/Release-RMUC -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=Release -DREFEREE_MODE=RMUC
 cmake --build build/Release-RMUC
-
-# 4. 查看 FLASH / AXISRAM / RAM_D2 / DTCM 占用与大符号
-stm32 size --top 15
 ```
 
-### 3. 烧录与串口调试
+### 3. 编译 Bring-up Demo（无 DT7 / `seria` 直控）
 
 ```bash
-stm32 flash -B -m    # 编译并烧录后自动开启 921600 串口监视器
+cmake --preset BringupZeroDemo && cmake --build --preset BringupZeroDemo
+cmake --preset BringupMotorDemo && cmake --build --preset BringupMotorDemo
+cmake --preset BringupAxisDemo && cmake --build --preset BringupAxisDemo
+cmake --preset BringupFrictionDemo && cmake --build --preset BringupFrictionDemo
 ```
 
 ### 4. 运行主机 C11 白盒测试
 
 ```bash
-# 运行全部主机白盒测试（含外设守护、驱动、RMUL/RMUC 协议与控制算法）
 ./tests/host/run_all_tests.sh
-
-# 单独运行冒烟测试
-./tests/host/run_host_test.sh tests/host/test_smoke.c caliper/src/app/app_protocol.c
-./tests/host/run_host_test.sh tests/host/test_smoke.c caliper/src/app/app_protocol.c -DREFEREE_MODE_RMUC=1
 ```
 
 ---
 
-## 文档导航
+## 文档与工作台配置导航
 
 - [算法原理与数学模型 (`docs/algorithms.md`)](docs/algorithms.md)
 - [应用层接入与二次开发手册 (`docs/manual-application.md`)](docs/manual-application.md)
+- [外设守护状态机图 (`docs/peripheral_state_machine.pdf`)](docs/peripheral_state_machine.pdf)
+- `seria v1.4.0` 工作区配置：
+  - [整车调试工作台 (`docs/seria_heavy_engineer.seria.json`)](docs/seria_heavy_engineer.seria.json)
+  - [Pitch 零位标定 (`docs/seria_bringup_zero.seria.json`)](docs/seria_bringup_zero.seria.json)
+  - [DM4310 电机诊断 (`docs/seria_bringup_motor.seria.json`)](docs/seria_bringup_motor.seria.json)
+  - [Pitch 单轴闭环 (`docs/seria_bringup_axis.seria.json`)](docs/seria_bringup_axis.seria.json)
+  - [双摩擦轮 LADRC 调参 (`docs/seria_bringup_friction.seria.json`)](docs/seria_bringup_friction.seria.json)
 
 ## 开源协议
 
