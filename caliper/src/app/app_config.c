@@ -279,7 +279,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .pitch_pos_pid =
                 {
-                    .kp = 14.0f,
+                    .kp = 21.5f, // 台架实测基准（配 vel_kp=1.25/vel_ki=2.0，1.15°阶跃 110ms 零超调）
                     .ki = 0.0f,
                     .kd = 0.0f,
                     .sampling_time = 0.001f,
@@ -291,8 +291,8 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .pitch_vel_pid =
                 {
-                    .kp = 0.55f,
-                    .ki = 2.5f,
+                    .kp = 1.25f, // 避开 >=1.6 时的 50Hz 锯齿区，保留充足相位裕度
+                    .ki = 2.0f,
                     .kd = 0.0f,
                     .sampling_time = 0.001f,
                     .inv_dt = 1000.0f,
@@ -317,9 +317,9 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .kv_vel = 0.85f,
                     .ka_acc = 0.035f,          // 保守约 60% CAD 估算惯量（0.045~0.065 kg·m^2），供 PID 分支使用
                     .kv_viscous = 0.0f,
-                    .kc_coulomb = 0.0f,
+                    .kc_coulomb = 0.10f,       // 取 -18°~+14° 实测库仑摩擦 0.153±0.016 N·m 的 ~65% 保守补偿
                     .coulomb_smooth_omega = 0.1f,
-                    .kg_gravity = 2.9588f,     // 与 pitch_gravity_comp 同步
+                    .kg_gravity = 2.9588f,     // 整机 CAD 满配重；空配重台架拟合为 1.603±0.021 N·m 验证连杆曲线一致
                     .gravity_zero_angle = 0.11868f, // +6.80 deg，与 pitch_gravity_comp 同步
                     .omega_ff_limit = 12.0f,
                     .acc_ff_limit = 40.0f,     // 限制 TD ±120 rad/s^2 切换尖峰

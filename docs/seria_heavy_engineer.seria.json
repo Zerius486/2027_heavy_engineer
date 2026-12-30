@@ -314,7 +314,7 @@
     {
       "id": "pitch_pos_kp",
       "name": "Pitch Pos Kp",
-      "val": 14.0,
+      "val": 21.5,
       "min": 0.0,
       "max": 60.0,
       "step": 0.5,
@@ -328,7 +328,7 @@
     {
       "id": "pitch_vel_kp",
       "name": "Pitch Vel Kp",
-      "val": 0.55,
+      "val": 1.25,
       "min": 0.0,
       "max": 10.0,
       "step": 0.05,
@@ -342,7 +342,7 @@
     {
       "id": "pitch_vel_ki",
       "name": "Pitch Vel Ki",
-      "val": 2.5,
+      "val": 2.0,
       "min": 0.0,
       "max": 30.0,
       "step": 0.1,
@@ -619,7 +619,7 @@
         "yaw_vel_omega_0": 60.0,
         "yaw_vel_omega_c": 15.0,
         "yaw_vel_b0": 25.0,
-        "pitch_pos_kp": 14.0,
+        "pitch_pos_kp": 21.5,
         "pitch_vel_omega_0": 60.0,
         "pitch_vel_omega_c": 14.0,
         "pitch_vel_b0": 25.0,
