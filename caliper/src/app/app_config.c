@@ -359,9 +359,9 @@ const AppRobotTuningConfig g_app_tuning_config = {
         {
             .friction_ladrc =
                 {
-                    .omega_0 = 60.0f,
-                    .omega_c = 15.0f,
-                    .b0 = 150.0f,
+                    .omega_0 = 80.0f,
+                    .omega_c = 20.0f,
+                    .b0 = 530.0f, // 台架三段斜坡实测辨识 b0≈530 rad/(s²·A)，J≈2.95e-5 kg·m²，650 rad/s 稳态 std≈1.0 rad/s
                     .period_ms = 1U,
                 },
             .friction_ramp_rise_rate = 600.0f,

@@ -172,7 +172,7 @@
     {
       "id": "omega_0",
       "name": "LADRC ω0",
-      "val": 60.0,
+      "val": 80.0,
       "min": 10.0,
       "max": 300.0,
       "step": 2.0,
@@ -186,7 +186,7 @@
     {
       "id": "omega_c",
       "name": "LADRC ωc",
-      "val": 15.0,
+      "val": 20.0,
       "min": 2.0,
       "max": 100.0,
       "step": 1.0,
@@ -200,7 +200,7 @@
     {
       "id": "b0",
       "name": "LADRC b0",
-      "val": 150.0,
+      "val": 530.0,
       "min": 10.0,
       "max": 1000.0,
       "step": 5.0,
@@ -242,25 +242,32 @@
   ],
   "parameterPresets": [
     {
+      "id": "preset_fric_ladrc_id",
+      "name": "实测 LADRC (b0=530)",
+      "color": "success",
+      "autoSplitSegment": "ladrc_530",
+      "values": { "omega_0": 80.0, "omega_c": 20.0, "b0": 530.0 }
+    },
+    {
       "id": "preset_fric_low",
-      "name": "保守低速起转 100",
+      "name": "低速 100",
       "color": "default",
       "autoSplitSegment": "fric_100",
-      "values": { "target_omega": 100.0, "omega_0": 60.0, "omega_c": 15.0, "b0": 150.0, "current_max": 6.0, "ramp_rate": 300.0 }
+      "values": { "target_omega": 100.0, "current_max": 6.0, "ramp_rate": 300.0 }
     },
     {
       "id": "preset_fric_mid",
-      "name": "中速联调 350",
+      "name": "中速 350",
       "color": "primary",
       "autoSplitSegment": "fric_350",
-      "values": { "target_omega": 350.0, "omega_0": 60.0, "omega_c": 15.0, "b0": 150.0, "current_max": 8.0, "ramp_rate": 400.0 }
+      "values": { "target_omega": 350.0, "current_max": 8.0, "ramp_rate": 400.0 }
     },
     {
       "id": "preset_fric_nom",
-      "name": "标称射速 650",
+      "name": "标称 650",
       "color": "warning",
       "autoSplitSegment": "fric_650",
-      "values": { "target_omega": 650.0, "omega_0": 60.0, "omega_c": 15.0, "b0": 150.0, "current_max": 10.0, "ramp_rate": 600.0 }
+      "values": { "target_omega": 650.0, "current_max": 10.0, "ramp_rate": 600.0 }
     }
   ],
   "debugButtons": [

@@ -154,9 +154,9 @@ static bool s_has_telemetry_tx = false;
 static uint32_t s_last_telemetry_ms = 0U;
 
 static float s_target_omega = 100.0f;
-static float s_omega_0 = 60.0f;
-static float s_omega_c = 15.0f;
-static float s_b0 = 150.0f;
+static float s_omega_0 = 80.0f;
+static float s_omega_c = 20.0f;
+static float s_b0 = 530.0f;
 static float s_current_max = 6.0f;
 static float s_ramp_rate = 300.0f;
 

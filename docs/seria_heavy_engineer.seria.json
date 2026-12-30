@@ -454,7 +454,7 @@
     {
       "id": "fric_omega_0",
       "name": "Fric ω0",
-      "val": 60.0,
+      "val": 80.0,
       "min": 10.0,
       "max": 300.0,
       "step": 2.0,
@@ -468,7 +468,7 @@
     {
       "id": "fric_b0",
       "name": "Fric b0",
-      "val": 150.0,
+      "val": 530.0,
       "min": 10.0,
       "max": 1000.0,
       "step": 5.0,
