@@ -54,12 +54,12 @@ const AppChassisConfig g_app_chassis_config = {
     .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
 };
 
-// 云台相对零位限位（Pitch 已按上限 +62.54° 实测标定；下盖板未装临时下限 -21.35°，装好复测 -38.86° 后可放宽至约 -0.65f）
+// 云台相对零位限位（已按实测水平零位 zero_angle=2.8410f 校准；下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）
 const AppGimbalConfig g_app_gimbal_config = {
     .yaw_min = 0.0f,     // yaw_max <= yaw_min 表示 360 度连续旋转
     .yaw_max = 0.0f,
-    .pitch_min = -0.34f, // 当前实测下限 -0.3726 rad (-21.35°) 内缩 ~0.033 rad 安全余量
-    .pitch_max = 1.06f,  // 实测上限 +1.0915 rad (+62.54°) 内缩 ~0.032 rad 安全余量
+    .pitch_min = -0.27f, // 当前实测下限 -0.2994 rad (-17.16°) 内缩 ~0.029 rad 安全余量
+    .pitch_max = 1.13f,  // 当前实测上限 +1.1647 rad (+66.73°) 内缩 ~0.035 rad 安全余量
 };
 
 // 发射机构标称参数（42mm 口径：2×无减速箱 M3508 摩擦轮 + DM4310 拨弹盘）
@@ -128,7 +128,7 @@ const AppRobotMotorMap g_app_motor_map = {
             .tx_id = 0x02U,
             .rx_id = 0x12U,
             .reduction_ratio = 1.0f,
-            .zero_angle = 2.9142f, // 按上限 +62.54° (raw=-4.0057) 及 direction=-1.0 折算：4.0057 - 1.0915
+            .zero_angle = 2.8410f, // 按实测水平零位微调（2.9142 - 0.0732；direction=-1.0 时水平 raw=-2.8410）
             .direction = -1.0f,    // 抬头时 raw_rad 由 -2.5416 减至 -4.0057
         },
     .shoot_friction =
