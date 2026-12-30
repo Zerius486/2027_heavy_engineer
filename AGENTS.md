@@ -24,3 +24,4 @@
 
 - After modifying `caliper/src/algorithm/`, `caliper/src/device/`, or `caliper/src/app/`, run host white-box tests via `./tests/host/run_host_test.sh tests/host/test_smoke.c caliper/src/app/app_protocol.c` (plus `-DREFEREE_MODE_RMUC=1`) and verify firmware builds via `stm32 gen && stm32 build && stm32 build -r`.
 - Commit messages must use Chinese Conventional Commits (`feat(scope): ...`, `fix(scope): ...`, `perf(scope): ...`).
+- Windows bench debugging on `gaming-laptop` (firmware `.hex`/`.elf` flashing staging, `.seria.json` copies, and capture exports) MUST use `D:\Projects\debug\2027_heavy_engineer\{firmware,configs,captures}` instead of `%TEMP%` or `D:\`.
