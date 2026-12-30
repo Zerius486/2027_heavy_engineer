@@ -11,11 +11,11 @@ add_executable(${CMAKE_PROJECT_NAME})
 
 include(generated/stm32_generated.cmake)
 
-# 固件应用模式切换: ROBOT (默认整车固件) / BRINGUP_ZERO_DEMO / BRINGUP_MOTOR_DEMO / BRINGUP_AXIS_DEMO
-set(CALIPER_APP_MODE "ROBOT" CACHE STRING "Application firmware mode: ROBOT, BRINGUP_ZERO_DEMO, BRINGUP_MOTOR_DEMO, or BRINGUP_AXIS_DEMO")
-set_property(CACHE CALIPER_APP_MODE PROPERTY STRINGS "ROBOT" "BRINGUP_ZERO_DEMO" "BRINGUP_MOTOR_DEMO" "BRINGUP_AXIS_DEMO")
-if(NOT CALIPER_APP_MODE STREQUAL "ROBOT" AND NOT CALIPER_APP_MODE STREQUAL "BRINGUP_ZERO_DEMO" AND NOT CALIPER_APP_MODE STREQUAL "BRINGUP_MOTOR_DEMO" AND NOT CALIPER_APP_MODE STREQUAL "BRINGUP_AXIS_DEMO")
-    message(FATAL_ERROR "Invalid CALIPER_APP_MODE='${CALIPER_APP_MODE}'. Expected 'ROBOT', 'BRINGUP_ZERO_DEMO', 'BRINGUP_MOTOR_DEMO', or 'BRINGUP_AXIS_DEMO'.")
+# 固件应用模式切换: ROBOT (默认整车固件) / BRINGUP_ZERO_DEMO / BRINGUP_MOTOR_DEMO / BRINGUP_AXIS_DEMO / BRINGUP_FRICTION_DEMO
+set(CALIPER_APP_MODE "ROBOT" CACHE STRING "Application firmware mode: ROBOT, BRINGUP_ZERO_DEMO, BRINGUP_MOTOR_DEMO, BRINGUP_AXIS_DEMO, or BRINGUP_FRICTION_DEMO")
+set_property(CACHE CALIPER_APP_MODE PROPERTY STRINGS "ROBOT" "BRINGUP_ZERO_DEMO" "BRINGUP_MOTOR_DEMO" "BRINGUP_AXIS_DEMO" "BRINGUP_FRICTION_DEMO")
+if(NOT CALIPER_APP_MODE STREQUAL "ROBOT" AND NOT CALIPER_APP_MODE STREQUAL "BRINGUP_ZERO_DEMO" AND NOT CALIPER_APP_MODE STREQUAL "BRINGUP_MOTOR_DEMO" AND NOT CALIPER_APP_MODE STREQUAL "BRINGUP_AXIS_DEMO" AND NOT CALIPER_APP_MODE STREQUAL "BRINGUP_FRICTION_DEMO")
+    message(FATAL_ERROR "Invalid CALIPER_APP_MODE='${CALIPER_APP_MODE}'. Expected 'ROBOT', 'BRINGUP_ZERO_DEMO', 'BRINGUP_MOTOR_DEMO', 'BRINGUP_AXIS_DEMO', or 'BRINGUP_FRICTION_DEMO'.")
 endif()
 
 # 裁判系统通信协议模式切换: RMUL (高校联盟赛，默认) 或 RMUC (高校超级对抗赛)
@@ -121,6 +121,29 @@ elseif(CALIPER_APP_MODE STREQUAL "BRINGUP_AXIS_DEMO")
         BRINGUP_LINKAGE_PRELOAD=0.0f
         BRINGUP_LINKAGE_SIGN=1.0f
         BRINGUP_LINKAGE_TENSION_ONLY=true
+    )
+elseif(CALIPER_APP_MODE STREQUAL "BRINGUP_FRICTION_DEMO")
+    set(CALIPER_OUTPUT_NAME "bringup_friction")
+    set(CALIPER_SOURCES
+        "board/board_main.c"
+        "demos/bringup_friction/bringup_friction_demo.c"
+        "caliper/src/app/app_seria_link.c"
+        "caliper/src/bsp/bsp_fdcan.c"
+        "caliper/src/bsp/bsp_stream.c"
+        "caliper/src/bsp/bsp_uart.c"
+        "caliper/src/device/dev_dji_motor.c"
+        "caliper/src/device/dev_peripheral.c"
+        "caliper/src/algorithm/alg_conversion.c"
+        "caliper/src/algorithm/alg_crc.c"
+        "caliper/src/algorithm/alg_ladrc.c"
+        "caliper/src/algorithm/alg_pid.c"
+        "caliper/src/algorithm/alg_motion.c"
+    )
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        BRINGUP_FRIC_LEFT_RX_ID=0x202U
+        BRINGUP_FRIC_LEFT_DIR=1
+        BRINGUP_FRIC_RIGHT_RX_ID=0x201U
+        BRINGUP_FRIC_RIGHT_DIR=-1
     )
 else()
     set(CALIPER_OUTPUT_NAME "caliper")

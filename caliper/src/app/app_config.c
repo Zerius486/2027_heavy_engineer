@@ -137,7 +137,7 @@ const AppRobotMotorMap g_app_motor_map = {
                 {
                     .hfdcan = &hfdcan3,
                     .tx_id = 0x200U,
-                    .rx_id = 0x201U,
+                    .rx_id = 0x202U, // 实测物理左轮为 C620 ID 2，向前出弹正转
                     .reduction_ratio = 1.0f, // 无减速箱 M3508，1:1 直驱
                     .zero_angle = 0.0f,
                     .direction = 1.0f,
@@ -146,7 +146,7 @@ const AppRobotMotorMap g_app_motor_map = {
                 {
                     .hfdcan = &hfdcan3,
                     .tx_id = 0x200U,
-                    .rx_id = 0x202U,
+                    .rx_id = 0x201U, // 实测物理右轮为 C620 ID 1，向前出弹反转
                     .reduction_ratio = 1.0f, // 无减速箱 M3508，1:1 直驱
                     .zero_angle = 0.0f,
                     .direction = -1.0f,

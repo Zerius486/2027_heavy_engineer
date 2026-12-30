@@ -48,6 +48,14 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CALIPER_APP_MODE": "BRINGUP_AXIS_DEMO"
       }
+    },
+    {
+      "name": "BringupFrictionDemo",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CALIPER_APP_MODE": "BRINGUP_FRICTION_DEMO"
+      }
     }
   ],
   "buildPresets": [
@@ -70,6 +78,10 @@
     {
       "name": "BringupAxisDemo",
       "configurePreset": "BringupAxisDemo"
+    },
+    {
+      "name": "BringupFrictionDemo",
+      "configurePreset": "BringupFrictionDemo"
     }
   ]
 }
