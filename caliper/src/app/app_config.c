@@ -52,6 +52,7 @@ const AppChassisConfig g_app_chassis_config = {
     .wheel_radius = 0.0762f,  // 6 寸麦轮半径 (m), TBD
     .max_speed = 3.0f,        // 最大平移线速度 (m/s)
     .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
+    .invert_strafe = true,    // 实车麦轮横移方向取反，前后与旋转保持不变
 };
 
 // 云台相对零位限位（已按实测水平零位 zero_angle=2.8410f 校准；下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）
@@ -65,7 +66,7 @@ const AppGimbalConfig g_app_gimbal_config = {
 // 发射机构标称参数（42mm 口径：2×无减速箱 M3508 摩擦轮 + DM4310 拨弹盘）
 const AppShootConfig g_app_shoot_config = {
     .friction_omega = 650.0f,                // 无减速箱 M3508 目标角速度 (rad/s, ~6200 RPM), TBD
-    .feed_angle = (2.0f * (float)M_PI) / 8.0f, // 默认 8 槽拨弹盘单发角度 (rad), TBD
+    .feed_angle = (2.0f * (float)M_PI) / 7.0f, // 7 槽拨弹盘单发角度 (360/7 ° ≈ 51.43°, rad)
     .max_frequency = 12.0f,                  // 最大连发频率 (Hz)
 };
 

@@ -48,8 +48,8 @@ typedef struct
 {
   int16_t ch0;   // 摇杆通道0（右水平）
   int16_t ch1;   // 摇杆通道1（右垂直）
-  int16_t ch2;   // 摇杆通道2（左垂直）
-  int16_t ch3;   // 摇杆通道3（左水平）
+  int16_t ch2;   // 摇杆通道2（左水平）
+  int16_t ch3;   // 摇杆通道3（左垂直）
   uint8_t sw1;   // 开关1状态
   uint8_t sw2;   // 开关2状态
   int16_t wheel; // 拨轮值

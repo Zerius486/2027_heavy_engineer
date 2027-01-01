@@ -84,6 +84,7 @@ typedef struct
   float wheel_radius;   // 驱动轮半径（m）
   float max_speed;      // 底盘平移速度上限（m/s）
   float max_omega;      // 底盘旋转角速度上限（rad/s）
+  bool invert_strafe;   // 麦轮横移方向取反（适配俯视 X 型辊子/实车轮序）
 } AppChassisConfig;
 
 // 云台配置结构体，角度相对机构零位

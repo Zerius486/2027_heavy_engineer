@@ -1763,7 +1763,8 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   float vy_cmd = sys->ramp_vx_gimbal * sin_t + sys->ramp_vy_gimbal * cos_t;
 
   // 4. 麦克纳姆轮逆运动学解算 + 转子速度限幅等比缩放
-  ChassisSetVelocity(&sys->kinetics, vx_cmd, vy_cmd, omega_cmd);
+  float vy_kin = sys->chassis_cfg.invert_strafe ? -vy_cmd : vy_cmd;
+  ChassisSetVelocity(&sys->kinetics, vx_cmd, vy_kin, omega_cmd);
   ChassisUpdateState(&sys->kinetics);
 
   float desired_rotor_omega[kAppWheelCount] = {0};

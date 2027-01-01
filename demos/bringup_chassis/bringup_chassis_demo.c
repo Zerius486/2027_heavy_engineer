@@ -46,7 +46,7 @@ static const float kVyRiseRate = 4.0f;
 static const float kVyFallRate = 8.0f;
 static const float kOmegaRiseRate = 8.0f;
 static const float kOmegaFallRate = 16.0f;
-static const float kDialFeedStepRad = (2.0f * (float)M_PI) / 8.0f;
+static const float kDialFeedStepRad = (2.0f * (float)M_PI) / 7.0f;
 static const float kDialUnjamStepRad = 0.4f;
 static const float kDialShotDurationS = 0.05f;
 static const int16_t kRcDeadband = 15;
@@ -671,7 +671,8 @@ static void BringupChassisTask(void *argument)
       float wz = MotionRampUpdate(&s_ramp_omega, nw * s_max_omega,
                                   kOmegaRiseRate, kOmegaFallRate, kDt);
 
-      ChassisSetVelocity(&s_chassis, vx, vy, wz);
+      // 实车麦轮横移方向取反，前后与旋转保持不变
+      ChassisSetVelocity(&s_chassis, vx, -vy, wz);
       ChassisUpdateState(&s_chassis);
 
       float desired_rotor[kWheelCount] = {0};
