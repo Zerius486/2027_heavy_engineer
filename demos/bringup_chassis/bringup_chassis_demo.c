@@ -30,9 +30,9 @@
 #include "dev_peripheral.h"
 
 #define APP_M3508_GEAR_RATIO (3591.0f / 187.0f)
-#define CHASSIS_WHEEL_RADIUS_M 0.0762f
-#define CHASSIS_LX_M 0.22f
-#define CHASSIS_LY_M 0.22f
+#define CHASSIS_WHEEL_RADIUS_M 0.076215f
+#define CHASSIS_LX_M 0.200f
+#define CHASSIS_LY_M 0.249f
 #define CHASSIS_GROUP_TX_ID 0x200U
 #define DIAL_TX_ID 0x03U
 #define DIAL_RX_ID 0x13U

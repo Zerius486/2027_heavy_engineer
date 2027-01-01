@@ -45,11 +45,11 @@ const AppCommunicationConfig g_app_communication_config = {
     .board_link_hfdcan = NULL,
 };
 
-// 底盘机械参数（TBD：上车前按实车 CAD/卷尺更新半轮距与轮径）
+// 底盘实测机械参数（前后轴距 400 mm、左右轮距 498 mm、麦轮直径 152.43 mm）
 const AppChassisConfig g_app_chassis_config = {
     .type = kMecanumWheel,
-    .params = {0.22f, 0.22f}, // lx, ly (m), TBD
-    .wheel_radius = 0.0762f,  // 6 寸麦轮半径 (m), TBD
+    .params = {0.200f, 0.249f}, // lx=400/2 mm, ly=498/2 mm (m)
+    .wheel_radius = 0.076215f,  // 麦轮半径 152.43/2 mm (m)
     .max_speed = 3.0f,        // 最大平移线速度 (m/s)
     .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
     .invert_strafe = true,    // 实车麦轮横移方向取反，前后与旋转保持不变
