@@ -65,7 +65,7 @@ static const float kFricMinFallRateRadS2 = 500.0f;
 enum
 {
   kControlPeriodMs = 1U,
-  kTelemetryPeriodMs = 5U,
+  kTelemetryPeriodMs = 10U,
   kFricMismatchTripMs = 500U,
 };
 

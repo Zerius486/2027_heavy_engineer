@@ -6,7 +6,7 @@
   "sourceKind": "serial",
   "protocol": "custom_struct",
   "networkEndpoint": "127.0.0.1:9000",
-  "baudRate": 921600,
+  "baudRate": 115200,
   "dataBits": 8,
   "parity": "none",
   "stopBits": 1,

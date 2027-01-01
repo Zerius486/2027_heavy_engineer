@@ -64,7 +64,7 @@ static const float kAtVelToleranceRadS = 0.15f;
 enum
 {
   kControlPeriodMs = 1U,
-  kTelemetryPeriodMs = 5U,
+  kTelemetryPeriodMs = 10U,
 };
 
 typedef enum

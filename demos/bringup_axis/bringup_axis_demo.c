@@ -104,7 +104,7 @@ static const float kAxisMaxSafeTempC = 75.0f;
 enum
 {
   kControlPeriodMs = 1U,
-  kTelemetryPeriodMs = 5U,
+  kTelemetryPeriodMs = 10U,
 };
 
 typedef enum

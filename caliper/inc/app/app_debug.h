@@ -1,6 +1,6 @@
 /**
  * @file app_debug.h
- * @brief 面向 seria 工作台的双向调试遥测与在线调参协议（UART7 / 921600 bps）
+ * @brief 面向 seria 工作台的双向调试遥测与在线调参协议（UART7 / 115200 bps）
  * @note 上行采用 seria Custom Struct（帧头 AA 55 + 28 路小端通道 + CRC16-Modbus LE），
  *       下行兼容 seria HEX 滑块/快捷指令与 E-STOP 模板（AA 55 + cmd + param_id + f32 LE + CRC16-Modbus LE）。
  */
@@ -24,8 +24,8 @@ extern "C" {
 
 enum
 {
-  kDebugProtocolBaudrate = 921600U,
-  kDebugDefaultTxPeriodMs = 2U, // 默认 500 Hz 遥测频率
+  kDebugProtocolBaudrate = 115200U,
+  kDebugDefaultTxPeriodMs = 20U, // 默认 50 Hz 遥测频率
   kDebugMinTxPeriodMs = 2U,
   kDebugMaxTxPeriodMs = 1000U,
   kDebugFrameHead0 = 0xAAU,

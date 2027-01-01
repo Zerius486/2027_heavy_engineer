@@ -24,7 +24,7 @@ enum
 {
   kSeriaFrameHead0 = 0xAAU,
   kSeriaFrameHead1 = 0x55U,
-  kSeriaDefaultBaudrate = 921600U,
+  kSeriaDefaultBaudrate = 115200U,
   kSeriaRxStreamCapacity = 80U,
   kSeriaCmdQueueCapacity = 16U,
 };

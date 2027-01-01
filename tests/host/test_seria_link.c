@@ -29,11 +29,11 @@ int main(void)
   UART_HandleTypeDef dbg_uart = {.Instance = 7U};
 
   /* Reject NULL and RS485 ports */
-  assert(!SeriaLinkInit(NULL, &dbg_uart, 921600U, NULL));
-  assert(!SeriaLinkInit(&link, NULL, 921600U, NULL));
-  assert(!SeriaLinkInit(&link, &rs485_uart, 921600U, NULL));
+  assert(!SeriaLinkInit(NULL, &dbg_uart, kSeriaDefaultBaudrate, NULL));
+  assert(!SeriaLinkInit(&link, NULL, kSeriaDefaultBaudrate, NULL));
+  assert(!SeriaLinkInit(&link, &rs485_uart, kSeriaDefaultBaudrate, NULL));
 
-  assert(SeriaLinkInit(&link, &dbg_uart, 921600U, NULL));
+  assert(SeriaLinkInit(&link, &dbg_uart, kSeriaDefaultBaudrate, NULL));
 
   /* Leading garbage + fragmented valid command */
   uint8_t raw1[10];

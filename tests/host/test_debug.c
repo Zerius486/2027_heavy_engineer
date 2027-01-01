@@ -303,11 +303,13 @@ static void TestTelemetryFrameLayoutSanitizationAndGating(void)
   assert(NearF(frame.ref_buffer_j, 37.0f, 1e-5f));
   assert(NearF(frame.dial_est_power, 6.5f, 1e-5f));
 
-  /* Period gating: default 2 ms (500 Hz) */
+  /* Period gating: default 20 ms (50 Hz) */
   PeripheralManagerClearEmergencyStop();
   assert(DebugProtocolStepTx(&g_robot, &imu, &g_dt7_object, &g_referee, 100U));
-  assert(!DebugProtocolStepTx(&g_robot, &imu, &g_dt7_object, &g_referee, 101U));
-  assert(DebugProtocolStepTx(&g_robot, &imu, &g_dt7_object, &g_referee, 102U));
+  assert(!DebugProtocolStepTx(&g_robot, &imu, &g_dt7_object, &g_referee,
+                              100U + kDebugDefaultTxPeriodMs - 1U));
+  assert(DebugProtocolStepTx(&g_robot, &imu, &g_dt7_object, &g_referee,
+                             100U + kDebugDefaultTxPeriodMs));
 
   const uint8_t *tx_data = NULL;
   uint16_t tx_len = 0U;

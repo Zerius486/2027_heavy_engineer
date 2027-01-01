@@ -130,7 +130,7 @@ irq = true
 irq_priority = 7
 
 [peripherals.uart.UART7]
-baud = 921600
+baud = 115200
 tx = "PE8"
 rx = "PE7"
 irq = true
@@ -332,4 +332,4 @@ speed_khz = 4000
 
 [monitor]
 port = "auto"
-baud = 921600
+baud = 115200
