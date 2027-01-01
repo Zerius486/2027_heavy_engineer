@@ -12,8 +12,8 @@
 | --- | :---: | :---: | --- |
 | **云台上部（Pitch + 双摩擦轮）** | `FDCAN3`（经滑环） | **✅ 已完成** | Pitch 零位/软限位/PID/前馈及双摩擦轮映射与 LADRC 均已在台架验证定版 |
 | 板载 IMU（BMI088） | `SPI2` + `TIM3_CH4` 恒温 | **✅ 已验证在线** | 固连底盘，用于底盘 Yaw 补偿与 3D 坡面重力投影；Pitch 速度环仅用电机编码器 |
-| 云台塔台下侧（Yaw + 拨弹盘） | `FDCAN2`（不过滑环） | 🚧 待联调 | 2× DM4310 MIT 模式 |
-| 底盘（4× M3508 麦轮） | `FDCAN1` | 🚧 待联调 | 4× M3508（19:1 减速箱）1 阶 LADRC + 裁判功率分配 |
+| 云台塔台下侧（Yaw） | `FDCAN2`（不过滑环） | 🚧 待联调 | 1× DM4310 MIT 模式 |
+| 底盘 + 拨弹盘（4× M3508 + DM4310） | `FDCAN1` | 🚧 待联调 | 4× M3508（19:1 减速箱）1 阶 LADRC + 拨弹盘 DM4310（`0x03/0x13`） |
 | 遥控器 / 裁判系统 / 调试串口 | `UART5` / `USART1` / `UART7` | 🚧 联调中 | `UART7` `115200` 对接 `seria` Custom Struct 双向协议 |
 
 ### 整车电机 ID 与参数映射
@@ -26,7 +26,7 @@
 | **左摩擦轮** (`kAppFrictionLeft`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x202` | `+1.0` | **✅** 实测物理左轮（C620 ID 2），向前出弹为正 |
 | **右摩擦轮** (`kAppFrictionRight`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x201` | `-1.0` | **✅** 实测物理右轮（C620 ID 1），向前出弹为正 |
 | **Yaw** (`gimbal_yaw`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x01` | `0x11` | `+1.0` | TBD 零位；上位机：`1:MIT` / `1M` / `PMAX=12.5, VMAX=30, TMAX=10` |
-| **拨弹盘** (`shoot_dial`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x03` | `0x13` | `+1.0` | TBD 零位；上位机配置同 Yaw |
+| **拨弹盘** (`shoot_dial`) | `FDCAN1` | DM4310（MIT, 1:1） | `0x03` | `0x13` | `+1.0` | TBD 零位；与底盘共用 `FDCAN1`，上位机配置同 Yaw |
 | **底盘 LF / LB / RB / RF** | `FDCAN1` | M3508（19:1 减速箱） | `0x200` | `0x201..0x204` | `+1 / +1 / -1 / -1` | 4× M3508 组发 |
 
 ### 云台（`FDCAN3`）已定版参数
@@ -59,7 +59,7 @@
 ```text
 2027_heavy_engineer/
 ├── stm32.toml                       # 声明式硬件配置（时钟、MPU、NOLOAD 清零、外设与 DMA）
-├── CMakeLists.txt                   # 顶层构建（整车固件 + 4 个 Bring-up Demo）
+├── CMakeLists.txt                   # 顶层构建（整车固件 + 5 个 Bring-up Demo）
 ├── CMakePresets.json                # Debug / Release / Bringup*Demo Ninja 预设
 ├── board/                           # 板级启动、FreeRTOS 线程创建与内核配置
 ├── caliper/
@@ -69,7 +69,8 @@
 │   ├── bringup_zero/                # DM4310 零位与行程测算 Demo（无控制）
 │   ├── bringup_motor/               # DM4310 匀速与纯力矩诊断 Demo
 │   ├── bringup_axis/                # 单轴带护栏闭环 + 重力/弹簧连杆补偿 Demo
-│   └── bringup_friction/            # 无遥控双摩擦轮 1 阶 LADRC 调参 Demo
+│   ├── bringup_friction/            # 无遥控双摩擦轮 1 阶 LADRC 调参 Demo
+│   └── bringup_chassis/             # 底盘 4×M3508 + DT7 + 拨弹盘 DM4310（FDCAN1）联调 Demo
 ├── third_party/                     # FreeRTOS 源码
 ├── tests/host/                      # 主机 C11 白盒桩测试（12 项，含 RMUL / RMUC）
 └── docs/                            # 算法/应用手册、状态机图与 seria v1.4.0 工作区配置
@@ -109,6 +110,7 @@ cmake --preset BringupZeroDemo && cmake --build --preset BringupZeroDemo
 cmake --preset BringupMotorDemo && cmake --build --preset BringupMotorDemo
 cmake --preset BringupAxisDemo && cmake --build --preset BringupAxisDemo
 cmake --preset BringupFrictionDemo && cmake --build --preset BringupFrictionDemo
+cmake --preset BringupChassisDemo && cmake --build --preset BringupChassisDemo
 ```
 
 ### 4. 运行主机 C11 白盒测试
@@ -130,6 +132,7 @@ cmake --preset BringupFrictionDemo && cmake --build --preset BringupFrictionDemo
   - [DM4310 电机诊断 (`docs/seria_bringup_motor.seria.json`)](docs/seria_bringup_motor.seria.json)
   - [Pitch 单轴闭环 (`docs/seria_bringup_axis.seria.json`)](docs/seria_bringup_axis.seria.json)
   - [双摩擦轮 LADRC 调参 (`docs/seria_bringup_friction.seria.json`)](docs/seria_bringup_friction.seria.json)
+  - [底盘/DT7/拨弹盘联调 (`docs/seria_bringup_chassis.seria.json`)](docs/seria_bringup_chassis.seria.json)
 
 ## 开源协议
 

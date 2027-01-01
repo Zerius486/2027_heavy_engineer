@@ -70,8 +70,8 @@ const AppShootConfig g_app_shoot_config = {
 };
 
 // 整车 9 台电机 FDCAN 映射与安装方向（TBD：实车上电确认方向与零位偏置）
-// - FDCAN1（底盘侧）：4×底盘 M3508（0x200 组发，0x201~0x204 反馈）
-// - FDCAN2（塔台下侧，不过滑环）：Yaw DM4310（0x001/0x11）+ 拨弹盘 DM4310（0x003/0x13）
+// - FDCAN1（底盘侧）：4×底盘 M3508（0x200 组发，0x201~0x204 反馈）+ 拨弹盘 DM4310（0x003/0x13）
+// - FDCAN2（塔台下侧，不过滑环）：Yaw DM4310（0x001/0x11）
 // - FDCAN3（经滑环至云台上部）：Pitch DM4310（0x002/0x12）+ 2×摩擦轮无减速箱 M3508（0x200/0x201~0x202）
 const AppRobotMotorMap g_app_motor_map = {
     .chassis =
@@ -154,7 +154,7 @@ const AppRobotMotorMap g_app_motor_map = {
         },
     .shoot_dial =
         {
-            .hfdcan = &hfdcan2, // 塔台下侧不过滑环，与 Yaw 共用 FDCAN2
+            .hfdcan = &hfdcan1, // 与底盘 4×M3508 共用 FDCAN1（MIT ID 0x003 不与 0x200 冲突）
             .tx_id = 0x03U,     // MIT 发送 ID = 0x003
             .rx_id = 0x13U,
             .reduction_ratio = 1.0f,

@@ -104,7 +104,7 @@ static void SetupRobotAndDebug(void)
               [kAppFrictionLeft] = {&s_fdcan3, 0x200U, 0x201U, 1.0f, 0.0f, 1.0f},
               [kAppFrictionRight] = {&s_fdcan3, 0x200U, 0x202U, 1.0f, 0.0f, -1.0f},
           },
-      .shoot_dial = {&s_fdcan2, 0x03U, 0x13U, 1.0f, 0.0f, 1.0f},
+      .shoot_dial = {&s_fdcan1, 0x03U, 0x13U, 1.0f, 0.0f, 1.0f},
   };
   AppRobotTuningConfig tuning = {0};
   tuning.chassis.wheel_ladrc = (DjiMotorLadrcConfig){80.0f, 20.0f, 100.0f, 1U};

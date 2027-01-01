@@ -67,7 +67,7 @@ static bool TestCanSend(void *bus, uint32_t std_id, const uint8_t data[8])
   {
     dst = &s_can_log.friction_group;
   }
-  else if (bus == &s_fdcan2 && std_id == 0x003U)
+  else if (bus == &s_fdcan1 && std_id == 0x003U)
   {
     dst = &s_can_log.dm_dial;
   }
@@ -241,7 +241,7 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
               [kAppFrictionLeft] = {&s_fdcan3, 0x200U, 0x201U, 1.0f, 0.0f, 1.0f},
               [kAppFrictionRight] = {&s_fdcan3, 0x200U, 0x202U, 1.0f, 0.0f, -1.0f},
           },
-      .shoot_dial = {&s_fdcan2, 0x03U, 0x13U, 1.0f, 0.0f, 1.0f},
+      .shoot_dial = {&s_fdcan1, 0x03U, 0x13U, 1.0f, 0.0f, 1.0f},
   };
 
   memset(tuning, 0, sizeof(*tuning));
@@ -474,7 +474,7 @@ static void FeedAllMotorsNormal(float chassis_rpm, float yaw_pos, float pitch_po
   RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x202U, rx);
 
   BuildDmRxFrame(0x03U, 1U, dial_pos, dial_vel, 0.0f, rx);
-  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x13U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x13U, rx);
 }
 
 static void TestSafeStartupAndRcOffline(void)
@@ -889,7 +889,7 @@ static void TestCanBusIsolationAndRouting(void)
   RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x12U, rx);
   assert(!g_test_robot.pitch_motor.guard.has_rx_frame);
 
-  /* Correct-bus DM4310 feedback (Pitch 0x12 on FDCAN3, Yaw 0x11 & Dial 0x13 on FDCAN2) */
+  /* Correct-bus DM4310 feedback (Pitch 0x12 on FDCAN3, Yaw 0x11 on FDCAN2, Dial 0x13 on FDCAN1) */
   RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, rx);
   assert(g_test_robot.pitch_motor.guard.has_rx_frame);
 
@@ -898,7 +898,7 @@ static void TestCanBusIsolationAndRouting(void)
   assert(g_test_robot.yaw_motor.guard.has_rx_frame);
 
   BuildDmRxFrame(0x03U, 1U, 0.2f, 0.0f, 0.0f, rx);
-  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x13U, rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x13U, rx);
   assert(g_test_robot.dial_motor.guard.has_rx_frame);
 }
 
@@ -983,7 +983,7 @@ static void TestWheelDecouplingClearFaultFanoutAndMouseDropGuard(void)
   BuildDmRxFrame(0x02U, 0x0AU, 0.0f, 0.0f, 0.0f, rx_fault);
   RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, rx_fault);
   BuildDmRxFrame(0x03U, 0x0AU, 0.0f, 0.0f, 0.0f, rx_fault);
-  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x13U, rx_fault);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x13U, rx_fault);
 
   /* Prime trackers so time-based 0xFB retry won't fire on next tick */
   FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
@@ -1958,7 +1958,7 @@ static void TestChassisYawJointPowerBudget(void)
     BuildDmRxFrame(0x11U, 1U, 0.0f, 4.0f, 0.0f, rx_yaw);
     BuildDmRxFrame(0x13U, 1U, 0.0f, 0.0f, 0.0f, rx_dial);
     RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, rx_yaw);
-    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x13U, rx_dial);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x13U, rx_dial);
     FeedDt7(660, 0, 0, 660, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
     RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
     RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());

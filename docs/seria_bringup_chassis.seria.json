@@ -1,0 +1,445 @@
+{
+  "version": "1.4.0",
+  "profileName": "2027 重装 — 底盘/DT7/拨弹盘联调 (FDCAN1)",
+  "locale": "zh-CN",
+  "theme": "light",
+  "sourceKind": "serial",
+  "protocol": "custom_struct",
+  "networkEndpoint": "127.0.0.1:9000",
+  "baudRate": 115200,
+  "dataBits": 8,
+  "parity": "none",
+  "stopBits": 1,
+  "flowControl": "none",
+  "timebaseMode": "channel",
+  "sampleRateHz": 50,
+  "timestampChannel": 0,
+  "autoReconnect": true,
+  "regexPattern": "",
+  "structSchema": {
+    "headerHex": "AA 55",
+    "fields": [
+      { "name": "t_ms", "dataType": "u32", "endian": "le", "scale": 1 },
+      { "name": "status_bits", "dataType": "u16", "endian": "le", "scale": 1 },
+      { "name": "rc_ch3", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "rc_ch2", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "rc_ch0", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "rc_sw", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "rc_wheel", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "w_lf_omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "w_lb_omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "w_rb_omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "w_rf_omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "w_cur_sum", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "dial_ref", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "dial_angle", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "dial_omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "dial_torque", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "max_temp", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "can_rx_cnt", "dataType": "u32", "endian": "le", "scale": 1 },
+      { "name": "rc_rx_cnt", "dataType": "u32", "endian": "le", "scale": 1 }
+    ],
+    "checksum": "crc16_modbus"
+  },
+  "echoParsedLines": false,
+  "channelAliases": {
+    "0": "t_ms",
+    "1": "status_bits",
+    "2": "rc_ch3",
+    "3": "rc_ch2",
+    "4": "rc_ch0",
+    "5": "rc_sw",
+    "6": "rc_wheel",
+    "7": "w_lf_omega",
+    "8": "w_lb_omega",
+    "9": "w_rb_omega",
+    "10": "w_rf_omega",
+    "11": "w_cur_sum",
+    "12": "dial_ref",
+    "13": "dial_angle",
+    "14": "dial_omega",
+    "15": "dial_torque",
+    "16": "max_temp",
+    "17": "can_rx_cnt",
+    "18": "rc_rx_cnt"
+  },
+  "channelUnits": {
+    "0": "ms",
+    "1": "bits",
+    "2": "raw",
+    "3": "raw",
+    "4": "raw",
+    "5": "sw",
+    "6": "raw",
+    "7": "rad/s",
+    "8": "rad/s",
+    "9": "rad/s",
+    "10": "rad/s",
+    "11": "A",
+    "12": "rad",
+    "13": "rad",
+    "14": "rad/s",
+    "15": "Nm",
+    "16": "°C",
+    "17": "cnt",
+    "18": "cnt"
+  },
+  "derivedChannels": [],
+  "scopeBindings": {
+    "scope_wheels": [7, 8, 9, 10],
+    "scope_rc": [2, 3, 4, 6],
+    "scope_dial": [12, 13, 15]
+  },
+  "metricsRefChannel": 12,
+  "metricsActualChannel": 13,
+  "fftChannel": 14,
+  "fftWindowSize": 256,
+  "attitudeBinding": {
+    "mode": "euler_rad",
+    "ch0": 0,
+    "ch1": 0,
+    "ch2": 0,
+    "ch3": 0
+  },
+  "estopPayload": "AA 55 02 01 00 00 00 00 F3 2B",
+  "estopMode": "hex",
+  "agentBridgeConfig": {
+    "enabled": true,
+    "port": 17420,
+    "txPolicy": "disabled",
+    "maxStepRatio": 0.25,
+    "minCooldownMs": 300
+  },
+  "udpMirrorConfig": {
+    "enabled": false,
+    "targetPort": 19000,
+    "mode": "just_float"
+  },
+  "activePreset": "standard",
+  "layout": [
+    { "i": "scope_wheels", "x": 0, "y": 0, "w": 15, "h": 8, "minW": 8, "minH": 5 },
+    { "i": "scope_dial", "x": 0, "y": 8, "w": 15, "h": 7, "minW": 8, "minH": 5 },
+    { "i": "gauge_1", "x": 0, "y": 15, "w": 15, "h": 6, "minW": 6, "minH": 5 },
+    { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 14, "minW": 6, "minH": 7 },
+    { "i": "scope_rc", "x": 15, "y": 14, "w": 9, "h": 7, "minW": 6, "minH": 5 }
+  ],
+  "tabs": [
+    {
+      "id": "tab_bringup_chassis",
+      "title": "底盘/DT7/拨弹盘",
+      "preset": "standard",
+      "layout": [
+        { "i": "scope_wheels", "x": 0, "y": 0, "w": 15, "h": 8, "minW": 8, "minH": 5 },
+        { "i": "scope_dial", "x": 0, "y": 8, "w": 15, "h": 7, "minW": 8, "minH": 5 },
+        { "i": "gauge_1", "x": 0, "y": 15, "w": 15, "h": 6, "minW": 6, "minH": 5 },
+        { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 14, "minW": 6, "minH": 7 },
+        { "i": "scope_rc", "x": 15, "y": 14, "w": 9, "h": 7, "minW": 6, "minH": 5 }
+      ]
+    }
+  ],
+  "activeTabId": "tab_bringup_chassis",
+  "widgets": {
+    "scope_wheels": {
+      "id": "scope_wheels",
+      "kind": "scope",
+      "title": "底盘四轮角速度 (LF/LB/RB/RF)",
+      "scopeChannels": [7, 8, 9, 10]
+    },
+    "scope_dial": {
+      "id": "scope_dial",
+      "kind": "scope",
+      "title": "拨弹盘位置跟踪与力矩 (ref/angle/torque)",
+      "scopeChannels": [12, 13, 15]
+    },
+    "scope_rc": {
+      "id": "scope_rc",
+      "kind": "scope",
+      "title": "DT7 摇杆与拨轮 (ch3/ch2/ch0/wheel)",
+      "scopeChannels": [2, 3, 4, 6]
+    },
+    "gauge_1": {
+      "id": "gauge_1",
+      "kind": "stat_gauge",
+      "title": "在线状态与关键数值",
+      "gaugeConfig": {
+        "cards": [
+          { "ch": 5, "digits": 0 },
+          { "ch": 11, "warnHigh": 18.0, "dangerHigh": 24.0, "digits": 2 },
+          { "ch": 13, "digits": 3 },
+          { "ch": 15, "warnHigh": 2.5, "dangerHigh": 3.5, "warnLow": -2.5, "dangerLow": -3.5, "digits": 2 },
+          { "ch": 16, "warnHigh": 65.0, "dangerHigh": 75.0, "digits": 1 },
+          { "ch": 17, "digits": 0 }
+        ],
+        "bitfieldEnabled": true,
+        "bitfieldCh": 1,
+        "bitLabels": [
+          "RC_OK",
+          "LF_OK",
+          "LB_OK",
+          "RB_OK",
+          "RF_OK",
+          "DIAL_OK",
+          "CHASSIS_EN",
+          "DIAL_EN",
+          "ESTOP",
+          "TRIP",
+          "MODE_RC",
+          "MODE_JOG"
+        ]
+      }
+    },
+    "controls": { "id": "controls", "kind": "controls" },
+    "terminal": { "id": "terminal", "kind": "terminal" }
+  },
+  "customSliders": [
+    {
+      "id": "max_speed",
+      "name": "Max Speed (m/s)",
+      "val": 1.5,
+      "min": 0.2,
+      "max": 3.0,
+      "step": 0.1,
+      "digits": 1,
+      "template": "AA 55 01 01 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "max_omega",
+      "name": "Max Omega (rad/s)",
+      "val": 3.0,
+      "min": 0.5,
+      "max": 6.0,
+      "step": 0.2,
+      "digits": 1,
+      "template": "AA 55 01 02 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "wheel_b0",
+      "name": "Wheel LADRC b0",
+      "val": 100.0,
+      "min": 10.0,
+      "max": 1000.0,
+      "step": 5.0,
+      "digits": 0,
+      "template": "AA 55 01 05 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "cur_max",
+      "name": "Wheel Cur Max (A)",
+      "val": 6.0,
+      "min": 1.0,
+      "max": 15.0,
+      "step": 0.5,
+      "digits": 1,
+      "template": "AA 55 01 06 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "dial_pos_kp",
+      "name": "Dial Pos Kp",
+      "val": 10.0,
+      "min": 0.0,
+      "max": 30.0,
+      "step": 0.5,
+      "digits": 1,
+      "template": "AA 55 01 07 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "dial_vel_kp",
+      "name": "Dial Vel Kp",
+      "val": 0.5,
+      "min": 0.0,
+      "max": 5.0,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 08 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "dial_torque_max",
+      "name": "Dial Torque Max (Nm)",
+      "val": 3.0,
+      "min": 0.5,
+      "max": 6.0,
+      "step": 0.25,
+      "digits": 2,
+      "template": "AA 55 01 09 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "dial_freq",
+      "name": "Dial Burst Freq (Hz)",
+      "val": 3.0,
+      "min": 1.0,
+      "max": 12.0,
+      "step": 0.5,
+      "digits": 1,
+      "template": "AA 55 01 0A {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    }
+  ],
+  "parameterPresets": [
+    {
+      "id": "preset_safe",
+      "name": "低速联调",
+      "color": "success",
+      "values": { "max_speed": 1.0, "max_omega": 2.0, "cur_max": 5.0, "dial_torque_max": 2.5 }
+    },
+    {
+      "id": "preset_nom",
+      "name": "常规测试",
+      "color": "primary",
+      "values": { "max_speed": 1.5, "max_omega": 3.0, "cur_max": 6.0, "dial_torque_max": 3.0 }
+    }
+  ],
+  "debugButtons": [
+    {
+      "id": "cmd_estop",
+      "name": "E-STOP 急停",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "danger",
+      "payload": "AA 55 02 01 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_clear_fault",
+      "name": "解除急停/清错",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 02 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_stop_all",
+      "name": "停止点动/失能拨弹盘",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "warning",
+      "hotkey": "alt+0",
+      "payload": "AA 55 02 03 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_jog_lf",
+      "name": "点动 LF (0x201)",
+      "group": "单轮点动 (需 SW2 上位)",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 04 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_jog_lb",
+      "name": "点动 LB (0x202)",
+      "group": "单轮点动 (需 SW2 上位)",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 05 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_jog_rb",
+      "name": "点动 RB (0x203)",
+      "group": "单轮点动 (需 SW2 上位)",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 06 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_jog_rf",
+      "name": "点动 RF (0x204)",
+      "group": "单轮点动 (需 SW2 上位)",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 07 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_dial_hold",
+      "name": "拨弹盘保持",
+      "group": "拨弹盘点动 (需 SW2 上位)",
+      "kind": "trigger",
+      "color": "success",
+      "payload": "AA 55 02 08 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_dial_fwd",
+      "name": "拨弹盘 +1 格",
+      "group": "拨弹盘点动 (需 SW2 上位)",
+      "kind": "trigger",
+      "color": "primary",
+      "payload": "AA 55 02 09 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_dial_rev",
+      "name": "拨弹盘反转",
+      "group": "拨弹盘点动 (需 SW2 上位)",
+      "kind": "trigger",
+      "color": "warning",
+      "payload": "AA 55 02 0A 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    }
+  ]
+}

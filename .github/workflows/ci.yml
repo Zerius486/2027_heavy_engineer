@@ -58,7 +58,7 @@ jobs:
         run: |
           cmake -B build/Release-RMUC -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=Release -DREFEREE_MODE=RMUC
           cmake --build build/Release-RMUC --parallel 2
-          for pair in "BRINGUP_ZERO_DEMO:bringup_zero" "BRINGUP_MOTOR_DEMO:bringup_motor" "BRINGUP_AXIS_DEMO:bringup_axis" "BRINGUP_FRICTION_DEMO:bringup_friction"; do
+          for pair in "BRINGUP_ZERO_DEMO:bringup_zero" "BRINGUP_MOTOR_DEMO:bringup_motor" "BRINGUP_AXIS_DEMO:bringup_axis" "BRINGUP_FRICTION_DEMO:bringup_friction" "BRINGUP_CHASSIS_DEMO:bringup_chassis"; do
             mode="${pair%%:*}"
             out="${pair##*:}"
             cmake -B "build/${mode}" -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=Release -DCALIPER_APP_MODE="${mode}"
