@@ -54,10 +54,11 @@ const AppChassisConfig g_app_chassis_config = {
     .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
 };
 
-// 云台相对零位限位（已按实测水平零位 zero_angle=2.8410f 校准；下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）
+// 云台相对零位限位（外拖长线防绕线：Yaw ±90°，使能 Yaw 前必须先标定 gimbal_yaw.zero_angle 为正前方；
+// Pitch 已按实测水平零位 zero_angle=2.8410f 校准，下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）
 const AppGimbalConfig g_app_gimbal_config = {
-    .yaw_min = 0.0f,     // yaw_max <= yaw_min 表示 360 度连续旋转
-    .yaw_max = 0.0f,
+    .yaw_min = -(float)M_PI / 2.0f, // 外拖长线保护：-90°（共 180° 行程，同时禁止小陀螺）
+    .yaw_max = (float)M_PI / 2.0f,  // 外拖长线保护：+90°
     .pitch_min = -0.27f, // 当前实测下限 -0.2994 rad (-17.16°) 内缩 ~0.029 rad 安全余量
     .pitch_max = 1.13f,  // 当前实测上限 +1.1647 rad (+66.73°) 内缩 ~0.035 rad 安全余量
 };
@@ -71,8 +72,8 @@ const AppShootConfig g_app_shoot_config = {
 
 // 整车 9 台电机 FDCAN 映射与安装方向（TBD：实车上电确认方向与零位偏置）
 // - FDCAN1（底盘侧）：4×底盘 M3508（0x200 组发，0x201~0x204 反馈）+ 拨弹盘 DM4310（0x003/0x13）
-// - FDCAN2（塔台下侧，不过滑环）：Yaw DM4310（0x001/0x11）
-// - FDCAN3（经滑环至云台上部）：Pitch DM4310（0x002/0x12）+ 2×摩擦轮无减速箱 M3508（0x200/0x201~0x202）
+// - FDCAN2（塔台下侧）：Yaw DM4310（0x001/0x11，待标定正前方 zero_angle，启用 ±90° 软限位）
+// - FDCAN3（外部长线绕至云台上部，不走滑环）：Pitch DM4310（0x002/0x12）+ 2×摩擦轮无减速箱 M3508（0x200/0x201~0x202）
 const AppRobotMotorMap g_app_motor_map = {
     .chassis =
         {
@@ -214,7 +215,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .referee_buffer_kp = 2.0f,
                     .min_power_ratio = 0.70f,
                 },
-            .fallback_power_limit = 60.0f,
+            .fallback_power_limit = 400.0f, // 无裁判系统完整形态考核期间放宽兜底功率上限（裁判在线时以实际限值为准）
             .fallback_buffer_energy = 60.0f,
         },
     .gimbal =
@@ -243,7 +244,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .output_max = 6.0f,
                     .integral_max = 2.0f,
                 },
-            .use_ladrc_vel_loop = true,
+            .use_ladrc_vel_loop = false, // 使用台架实测验证的串级 PID（Pitch 21.5/1.25/2.0，Yaw 12.0/0.6/2.0）
             .yaw_vel_ladrc =
                 {
                     .omega_0 = 60.0f,
@@ -266,7 +267,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .yaw_td_r = 150.0f,
             .yaw_td_h = 0.015f,
             .yaw_torque_max = 6.0f,
-            .use_imu_yaw_comp = true,
+            .use_imu_yaw_comp = false, // 控制板非固连阶段禁用底盘 IMU Yaw 补偿，纯编码器控制防漂移
             .yaw_powered_by_chassis = true,
             // 基于实测 DM4310 参数（R=0.622411 Ω, λ=0.00439826 Wb, Pn=14, N=10, b=1.94087e-4）换算：
             // Kt_out = 1.5*Pn*λ*N ≈ 0.9236 Nm/A, k_cu_tau = 1.5*R/Kt_out^2 ≈ 1.094（含约 5% 线损/MOS 取 1.15）
@@ -347,7 +348,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .pitch_td_r = 120.0f,
             .pitch_td_h = 0.015f,
             .pitch_torque_max = 6.0f,
-            .use_imu_pitch_gravity_comp = true,
+            .use_imu_pitch_gravity_comp = false, // 控制板非固连阶段禁用底盘 IMU 三维重力投影，纯 pitch_rel 补偿
             .dm_temp_warn_c = 70.0f,
             .dm_temp_max_c = 85.0f,
             .dm_probe_period_ms = 50U,
@@ -434,6 +435,8 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .kb_slow_speed_scale = 0.35f,
             .burst_hold_ms = 250U,
             .wheel_spin_threshold = 300,
+            .enable_keymouse = false, // 考核仅用 DT7；SW2 上位作为云台底盘分离模式
+            .enable_spin = false,     // 外拖长线禁用小陀螺（同时受 Yaw 软限位强制拦截）
         },
     .imu =
         {
@@ -450,8 +453,8 @@ const AppRobotTuningConfig g_app_tuning_config = {
         },
     .vision =
         {
-            .enabled = true,
-            .allow_auto_fire = true,
+            .enabled = false,
+            .allow_auto_fire = false,
             .default_bullet_speed = 15.5f, // 42mm 标称初速 (m/s)，首弹前兜底
             .max_extrapolate_s = 0.015f,
             .tx_period_ms = 2U,            // 500 Hz 上行云台世界姿态
@@ -465,7 +468,10 @@ const AppRobotTuningConfig g_app_tuning_config = {
  */
 void AppConfigInit(void)
 {
-  VisionProtocolInit();
+  if (g_app_tuning_config.vision.enabled)
+  {
+    VisionProtocolInit();
+  }
 
   Dt7Init();
   if (g_app_communication_config.remote_huart != NULL)

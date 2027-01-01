@@ -24,6 +24,35 @@ static bool StateIsEnabled(PeripheralState state)
   return state == kPeripheralStateEnabled;
 }
 
+static bool HasYawSoftLimit(const RobotSystem *sys)
+{
+  return (sys != NULL) && isfinite(sys->gimbal_cfg.yaw_min) &&
+         isfinite(sys->gimbal_cfg.yaw_max) &&
+         (sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min);
+}
+
+static bool IsSpinAllowed(const RobotSystem *sys)
+{
+  return (sys != NULL) && sys->tuning.input.enable_spin &&
+         !HasYawSoftLimit(sys);
+}
+
+static float ClampYawTargetToLimit(const RobotSystem *sys, bool use_imu,
+                                   float chassis_yaw, float target)
+{
+  if (!HasYawSoftLimit(sys))
+  {
+    return target;
+  }
+  if (use_imu)
+  {
+    float base = isfinite(chassis_yaw) ? chassis_yaw : 0.0f;
+    return MathClamp(target, base + sys->gimbal_cfg.yaw_min,
+                     base + sys->gimbal_cfg.yaw_max);
+  }
+  return MathClamp(target, sys->gimbal_cfg.yaw_min, sys->gimbal_cfg.yaw_max);
+}
+
 static float ComputeThermalDerateScale(float temp_c, float warn_c, float max_c)
 {
   if (!isfinite(temp_c) || !isfinite(warn_c) || !isfinite(max_c) ||
@@ -790,11 +819,16 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
     return;
   }
 
-  if (SwitchIsMid(rc_snap.rocker.sw2))
+  bool dt7_rc_mode = SwitchIsMid(rc_snap.rocker.sw2) ||
+                     (!icfg->enable_keymouse && SwitchIsUp(rc_snap.rocker.sw2));
+  if (dt7_rc_mode)
   {
-    // 遥控器模式（SW2 中位）
+    // 遥控器模式（SW2 中位；关闭键鼠时 SW2 上位作为 DT7 云台底盘分离模式）
     cmd.master_mode = kRobotModeRc;
-    if (sys->prev_sw2 != kRcSwMid)
+    bool prev_was_dt7_rc =
+        (sys->prev_sw2 == kRcSwMid) ||
+        (!icfg->enable_keymouse && sys->prev_sw2 == kRcSwUp);
+    if (!prev_was_dt7_rc)
     {
       // 刚进入遥控器模式时，若 SW1 已在上位则锁定发射，防止切档误发
       sys->fire_armed = !SwitchIsUp(rc_snap.rocker.sw1);
@@ -822,10 +856,20 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
     cmd.yaw_delta = nyaw * icfg->rc_yaw_rate_max * dt;
     cmd.pitch_delta = npitch * icfg->rc_pitch_rate_max * dt;
 
-    // 拨轮正方向触发小陀螺；负方向与清错解耦，避免 SW1 下位清错时误转底盘
-    cmd.chassis_mode = (rc_snap.rocker.wheel > icfg->wheel_spin_threshold)
-                           ? kRobotChassisSpin
-                           : kRobotChassisFollow;
+    // 关闭键鼠时 SW2 上位进入云台底盘分离；中位按拨轮触发小陀螺（受 enable_spin 与 Yaw 软限位保护）
+    if (SwitchIsUp(rc_snap.rocker.sw2))
+    {
+      cmd.chassis_mode = kRobotChassisSeparate;
+    }
+    else if (IsSpinAllowed(sys) &&
+             (rc_snap.rocker.wheel > icfg->wheel_spin_threshold))
+    {
+      cmd.chassis_mode = kRobotChassisSpin;
+    }
+    else
+    {
+      cmd.chassis_mode = kRobotChassisFollow;
+    }
 
     if (SwitchIsDown(rc_snap.rocker.sw1))
     {
@@ -884,12 +928,23 @@ void RobotCtrlParseInput(RobotSystem *sys, const Dt7Object *dt7, float dt,
       }
     }
 
-    // Q: 跟随 <-> 小陀螺; E: 跟随 <-> 分离
+    // Q: 跟随 <-> 小陀螺（受 enable_spin 与 Yaw 软限位保护）; E: 跟随 <-> 分离
     if (rc_snap.key.q != 0U && sys->prev_key_q == 0U)
     {
-      sys->kb_chassis_mode = (sys->kb_chassis_mode == kRobotChassisSpin)
-                                 ? kRobotChassisFollow
-                                 : kRobotChassisSpin;
+      if (IsSpinAllowed(sys))
+      {
+        sys->kb_chassis_mode = (sys->kb_chassis_mode == kRobotChassisSpin)
+                                   ? kRobotChassisFollow
+                                   : kRobotChassisSpin;
+      }
+      else
+      {
+        sys->kb_chassis_mode = kRobotChassisFollow;
+      }
+    }
+    if (!IsSpinAllowed(sys) && sys->kb_chassis_mode == kRobotChassisSpin)
+    {
+      sys->kb_chassis_mode = kRobotChassisFollow;
     }
     if (rc_snap.key.e != 0U && sys->prev_key_e == 0U)
     {
@@ -1119,6 +1174,7 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   bool chassis_power_on = true;
   bool gimbal_power_on = true;
   float last_total_budget_w = 0.0f;
+  float chassis_omega_cmd = 0.0f;
   uint32_t clear_seq = 0U;
 
   uint32_t primask = BspEnterCritical();
@@ -1128,6 +1184,7 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   chassis_power_on = sys->chassis_power_on;
   gimbal_power_on = sys->gimbal_power_on;
   last_total_budget_w = sys->last_power_budget_w;
+  chassis_omega_cmd = sys->last_chassis_omega_cmd;
   clear_seq = sys->clear_fault_seq;
   BspExitCritical(primask);
 
@@ -1257,7 +1314,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   // 进入使能或 IMU 可用性跳变时，按轴独立无扰重锚定目标并清积分防阶跃
   if (yaw_active && (!sys->yaw_active || !sys->yaw_target_inited))
   {
-    sys->yaw_target = yaw_fb;
+    sys->yaw_target = ClampYawTargetToLimit(sys, use_imu,
+                                            imu.chassis_yaw_continuous, yaw_fb);
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
     LadrcReset(&sys->yaw_vel_ladrc);
     ResetTdNlState(&sys->yaw_td, sys->yaw_target);
@@ -1266,7 +1324,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   }
   else if (yaw_active && sys->yaw_using_imu != use_imu)
   {
-    sys->yaw_target = yaw_fb;
+    sys->yaw_target = ClampYawTargetToLimit(sys, use_imu,
+                                            imu.chassis_yaw_continuous, yaw_fb);
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
     LadrcReset(&sys->yaw_vel_ladrc);
     ResetTdNlState(&sys->yaw_td, sys->yaw_target);
@@ -1302,19 +1361,20 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     if (yaw_active)
     {
       float yaw_err = MathWrapPi(vision.yaw - yaw_fb);
-      sys->yaw_target = yaw_fb + yaw_err;
-      if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
-      {
-        sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
-                                    sys->gimbal_cfg.yaw_max);
-      }
+      float raw_yaw_target = yaw_fb + yaw_err;
+      float clamped_yaw_target = ClampYawTargetToLimit(
+          sys, use_imu, imu.chassis_yaw_continuous, raw_yaw_target);
+      bool yaw_clamped = (clamped_yaw_target != raw_yaw_target);
+      sys->yaw_target = clamped_yaw_target;
       yaw_pos_ref = sys->yaw_target;
-      yaw_ref_omega = vision.yaw_velocity;
+      yaw_ref_omega = yaw_clamped ? 0.0f : vision.yaw_velocity;
       yaw_ref_accel =
-          (vcfg->max_yaw_accel_ff > 0.0f)
-              ? MathClamp(vision.yaw_acceleration, -vcfg->max_yaw_accel_ff,
-                          vcfg->max_yaw_accel_ff)
-              : vision.yaw_acceleration;
+          yaw_clamped ? 0.0f
+                      : ((vcfg->max_yaw_accel_ff > 0.0f)
+                             ? MathClamp(vision.yaw_acceleration,
+                                         -vcfg->max_yaw_accel_ff,
+                                         vcfg->max_yaw_accel_ff)
+                             : vision.yaw_acceleration);
       sys->yaw_td.x1 = sys->yaw_target;
       sys->yaw_td.x2 = yaw_ref_omega;
       sys->yaw_td.fh = yaw_ref_accel;
@@ -1366,7 +1426,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     {
       if (yaw_active)
       {
-        sys->yaw_target = yaw_fb;
+        sys->yaw_target = ClampYawTargetToLimit(
+            sys, use_imu, imu.chassis_yaw_continuous, yaw_fb);
         ResetTdNlState(&sys->yaw_td, sys->yaw_target);
       }
       if (pitch_active)
@@ -1388,11 +1449,14 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
       {
         sys->yaw_target += input.yaw_delta;
       }
-      if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+      // 无 IMU 云台跟随虚拟世界系解耦：扣除底盘旋转角速度避免无限自旋发散
+      if (!use_imu && input.chassis_mode == kRobotChassisFollow &&
+          isfinite(chassis_omega_cmd))
       {
-        sys->yaw_target = MathClamp(sys->yaw_target, sys->gimbal_cfg.yaw_min,
-                                    sys->gimbal_cfg.yaw_max);
+        sys->yaw_target -= chassis_omega_cmd * dt;
       }
+      sys->yaw_target = ClampYawTargetToLimit(
+          sys, use_imu, imu.chassis_yaw_continuous, sys->yaw_target);
       yaw_pos_ref = sys->yaw_target;
       yaw_ref_omega = (sys->yaw_target - prev_yaw_target) / dt;
       if (sys->yaw_td.r > 0.0f && sys->yaw_td.h > 0.0f)
@@ -1401,10 +1465,12 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
         yaw_pos_ref = sys->yaw_td.x1;
         yaw_ref_omega = sys->yaw_td.x2;
       }
-      if (!use_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+      float clamped_yaw_ref = ClampYawTargetToLimit(
+          sys, use_imu, imu.chassis_yaw_continuous, yaw_pos_ref);
+      if (clamped_yaw_ref != yaw_pos_ref)
       {
-        yaw_pos_ref = MathClamp(yaw_pos_ref, sys->gimbal_cfg.yaw_min,
-                                sys->gimbal_cfg.yaw_max);
+        yaw_pos_ref = clamped_yaw_ref;
+        yaw_ref_omega = 0.0f;
       }
     }
 
@@ -1509,7 +1575,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
     ResetCascadePid(&sys->yaw_pos_pid, &sys->yaw_vel_pid);
     LadrcReset(&sys->yaw_vel_ladrc);
     GimbalFeedforwardReset(&sys->yaw_ff);
-    sys->yaw_target = yaw_fb;
+    sys->yaw_target = ClampYawTargetToLimit(sys, use_imu,
+                                            imu.chassis_yaw_continuous, yaw_fb);
     ResetTdNlState(&sys->yaw_td, sys->yaw_target);
   }
 
@@ -1687,6 +1754,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
     sys->last_power_budget_w = 0.0f;
     sys->last_wheels_power_budget_w = 0.0f;
     sys->last_chassis_est_power_w = 0.0f;
+    sys->last_chassis_omega_cmd = 0.0f;
     BspExitCritical(primask);
     DjiMotorPackCurrentGroup(group, kAppWheelCount,
                              sys->motor_map.chassis[0].tx_id, tx_data);
@@ -1718,15 +1786,19 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   }
   sys->chassis_max_temp_c = max_wheel_temp;
 
-  // 2. 底盘协调角速度目标
+  // 2. 底盘协调角速度目标（纵深防御：存在 Yaw 软限位或禁用小陀螺时强制回退跟随）
+  RobotChassisMode eff_mode =
+      (input.chassis_mode == kRobotChassisSpin && !IsSpinAllowed(sys))
+          ? kRobotChassisFollow
+          : input.chassis_mode;
   float theta = yaw_rel_valid ? MathWrapPi(yaw_rel) : 0.0f;
   float omega_target = 0.0f;
-  if (input.chassis_mode == kRobotChassisFollow && yaw_rel_valid)
+  if (eff_mode == kRobotChassisFollow && yaw_rel_valid)
   {
     // yaw_rel = yaw_gimbal - yaw_chassis; 当 yaw_rel > 0 时底盘需逆时针(+omega)追随
     omega_target = PidCalculate(&sys->follow_pid, 0.0f, -theta);
   }
-  else if (input.chassis_mode == kRobotChassisSpin)
+  else if (eff_mode == kRobotChassisSpin)
   {
     omega_target = ccfg->spin_omega;
   }
@@ -1879,6 +1951,7 @@ void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
   sys->last_power_budget_w = total_budget;
   sys->last_wheels_power_budget_w = wheels_budget;
   sys->last_chassis_est_power_w = wheels_est_power + yaw_power + dial_power;
+  sys->last_chassis_omega_cmd = omega_cmd;
   BspExitCritical(primask);
 
   sys->chassis_active = true;

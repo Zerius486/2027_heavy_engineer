@@ -412,6 +412,8 @@ static void MakeDefaultTestConfigs(AppChassisConfig *chassis,
       .kb_slow_speed_scale = 0.35f,
       .burst_hold_ms = 250U,
       .wheel_spin_threshold = 300,
+      .enable_keymouse = true,
+      .enable_spin = true,
   };
   tuning->vision = (AppVisionControlConfig){
       .enabled = true,
@@ -2190,6 +2192,199 @@ static void TestPitchGravityLinkageAndTdAccelFf(void)
   }
 }
 
+static void TestYawSoftLimitBlocksSpinAndClampsBothModes(void)
+{
+  const float kLimit = (float)M_PI / 2.0f;
+
+  /* 1. yaw_max > yaw_min blocks spin in DT7, KeyMouse Q, and StepChassis */
+  SetupRobot();
+  g_test_robot.gimbal_cfg.yaw_min = -kLimit;
+  g_test_robot.gimbal_cfg.yaw_max = kLimit;
+  g_test_robot.tuning.input.enable_spin = true;
+  g_test_robot.tuning.gimbal.use_imu_yaw_comp = false;
+  HostSetTick(100U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 500, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.chassis_mode == kRobotChassisFollow);
+
+  HostAdvanceTick(2U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwUp, 0, 0, 0, 0, 0, kKeyPressedOffsetQ);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.master_mode == kRobotModeKeyMouse);
+  assert(g_test_robot.input.chassis_mode == kRobotChassisFollow);
+
+  /* Direct kRobotChassisSpin injection is still downgraded inside StepChassis */
+  g_test_robot.input.chassis_mode = kRobotChassisSpin;
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.last_chassis_omega_cmd, 0.0f, 0.1f));
+
+  /* 2. Clamp yaw_target and TD ref to [-pi/2, +pi/2] under !use_imu */
+  HostAdvanceTick(2U);
+  FeedAllMotorsNormal(0.0f, 1.5f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(-660, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  for (int i = 0; i < 400; ++i)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 1.5f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(-660, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.yaw_target <= kLimit + 1e-5f);
+  assert(g_test_robot.yaw_target >= -kLimit - 1e-5f);
+
+  g_test_robot.yaw_td.x1 = kLimit + 0.3f;
+  g_test_robot.yaw_td.x2 = 2.0f;
+  HostAdvanceTick(1U);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(g_test_robot.yaw_target <= kLimit + 1e-5f);
+
+  /* 3. Clamp yaw_target to [chassis_yaw - pi/2, chassis_yaw + pi/2] under use_imu */
+  SetupRobot();
+  g_test_robot.gimbal_cfg.yaw_min = -kLimit;
+  g_test_robot.gimbal_cfg.yaw_max = kLimit;
+  g_test_robot.tuning.gimbal.use_imu_yaw_comp = true;
+
+  Bmi088Object imu = {0};
+  imu.is_inited = true;
+  imu.is_imu_enabled = true;
+  imu.is_data_ready = true;
+  imu.euler.yaw = 1.0f;
+  imu.corrected_gyro[2] = 0.0f;
+  imu.gyro_bias[2] = 0.0f;
+  PeripheralGuardInit(&imu.guard, "bmi088", kPeripheralTypeImu, 30U, &imu,
+                      NULL);
+  HostSetTick(100U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  PeripheralGuardEnable(&imu.guard);
+  assert(PeripheralManagerRegister(&imu.guard, false));
+
+  FeedAllMotorsNormal(0.0f, 1.4f, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  HostAdvanceTick(1U);
+  PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+  RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(g_test_robot.yaw_using_imu);
+
+  for (int i = 0; i < 400; ++i)
+  {
+    HostAdvanceTick(1U);
+    PeripheralGuardFeed(&imu.guard, HAL_GetTick());
+    FeedAllMotorsNormal(0.0f, 1.5f, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(-660, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlUpdateImuSnapshot(&g_test_robot, &imu);
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.yaw_target <= 1.0f + kLimit + 1e-4f);
+  assert(g_test_robot.yaw_target >= 1.0f - kLimit - 1e-4f);
+}
+
+static void TestEncoderOnlyFollowDecouplingNoRunaway(void)
+{
+  const float kLimit = (float)M_PI / 2.0f;
+  SetupRobot();
+  g_test_robot.gimbal_cfg.yaw_min = -kLimit;
+  g_test_robot.gimbal_cfg.yaw_max = kLimit;
+  g_test_robot.tuning.gimbal.use_imu_yaw_comp = false;
+  g_test_robot.tuning.input.enable_spin = false;
+  g_test_robot.tuning.input.enable_keymouse = false;
+
+  float sim_yaw_rel = 0.0f;
+  HostSetTick(100U);
+  FeedAllMotorsNormal(0.0f, sim_yaw_rel, 0.0f, 0.0f, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+
+  /* Hold right stick left (ch0=-660 -> +yaw_delta) for 1500 ms */
+  for (int i = 0; i < 1500; ++i)
+  {
+    HostAdvanceTick(1U);
+    sim_yaw_rel += (g_test_robot.yaw_target - sim_yaw_rel) * 0.1f;
+    FeedAllMotorsNormal(0.0f, sim_yaw_rel, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(-660, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.yaw_target > 0.2f);
+  assert(g_test_robot.yaw_target <= kLimit + 1e-4f);
+  assert(g_test_robot.last_chassis_omega_cmd > 1.0f);
+
+  /* Release stick -> virtual heading decoupling must converge yaw_target/yaw_rel/omega to ~0 */
+  for (int i = 0; i < 1500; ++i)
+  {
+    HostAdvanceTick(1U);
+    sim_yaw_rel += (g_test_robot.yaw_target - sim_yaw_rel) * 0.1f;
+    FeedAllMotorsNormal(0.0f, sim_yaw_rel, 0.0f, 0.0f, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+    RobotCtrlStepChassis(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(fabsf(g_test_robot.yaw_target) < 0.05f);
+  assert(fabsf(sim_yaw_rel) < 0.05f);
+  assert(fabsf(g_test_robot.last_chassis_omega_cmd) < 0.1f);
+}
+
+static void TestDt7OnlyNoKeyMouseMode(void)
+{
+  SetupRobot();
+  g_test_robot.tuning.input.enable_keymouse = false;
+  g_test_robot.tuning.input.enable_spin = false;
+  g_test_robot.tuning.vision.enabled = false;
+  HostSetTick(100U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+  /* SW2 Up acts as DT7 Separate mode with full stick control and no vision takeover */
+  FeedDt7(-330, 0, 0, 660, kRcSwMid, kRcSwUp, 0, 100, 50, 0, 1, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.master_mode == kRobotModeRc);
+  assert(g_test_robot.input.chassis_mode == kRobotChassisSeparate);
+  assert(g_test_robot.input.vx_gimbal > 0.0f);
+  assert(g_test_robot.input.yaw_delta > 0.0f);
+  assert(g_test_robot.input.friction_enabled);
+  assert(!g_test_robot.input.vision_aim_req);
+
+  /* Switch SW2 Mid -> Up while SW1 stays Up: keep fire_armed and do not emit duplicate single-fire */
+  HostAdvanceTick(2U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  bool armed_after_mid = g_test_robot.fire_armed;
+  HostAdvanceTick(2U);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.fire_armed);
+  HostAdvanceTick(2U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.input.fire_single_pulse);
+  g_test_robot.latched_single_fire = false;
+  g_test_robot.input.fire_single_pulse = false;
+  (void)armed_after_mid;
+
+  HostAdvanceTick(2U);
+  FeedDt7(0, 0, 0, 0, kRcSwUp, kRcSwUp, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  assert(g_test_robot.fire_armed);
+  assert(g_test_robot.input.chassis_mode == kRobotChassisSeparate);
+  assert(!g_test_robot.input.fire_single_pulse);
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -2213,5 +2408,8 @@ int main(void)
   TestDialQuinticTrajectory();
   TestChassisYawJointPowerBudget();
   TestPitchGravityLinkageAndTdAccelFf();
+  TestYawSoftLimitBlocksSpinAndClampsBothModes();
+  TestEncoderOnlyFollowDecouplingNoRunaway();
+  TestDt7OnlyNoKeyMouseMode();
   return 0;
 }

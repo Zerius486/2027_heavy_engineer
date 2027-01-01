@@ -185,6 +185,7 @@ typedef struct
   float pitch_world_omega;         // 云台 Pitch 角速度（rad/s）
   float yaw_est_power_w;           // Yaw DM4310 本拍在底盘 24V 口的估算电功率（W）
   float dial_est_power_w;          // 拨弹盘 DM4310 本拍在底盘 24V 口的估算电功率（W）
+  float last_chassis_omega_cmd;    // 底盘最近一次下发的旋转角速度指令（rad/s），供无 IMU 跟随虚拟世界系解耦
   float cached_bullet_speed;       // 最近有效 42mm 弹速（m/s）
   uint16_t shot_bullet_count;      // 累计拨弹计数
 

@@ -716,9 +716,21 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     }
     uint32_t primask = BspEnterCritical();
     float next = sys->yaw_target + (float)s_yaw_step_sign * s_excite_amp;
-    if (!sys->yaw_using_imu && sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
+    if (isfinite(sys->gimbal_cfg.yaw_min) &&
+        isfinite(sys->gimbal_cfg.yaw_max) &&
+        sys->gimbal_cfg.yaw_max > sys->gimbal_cfg.yaw_min)
     {
-      next = MathClamp(next, sys->gimbal_cfg.yaw_min, sys->gimbal_cfg.yaw_max);
+      if (sys->yaw_using_imu)
+      {
+        float base = sys->imu.chassis_yaw_continuous;
+        next = MathClamp(next, base + sys->gimbal_cfg.yaw_min,
+                         base + sys->gimbal_cfg.yaw_max);
+      }
+      else
+      {
+        next = MathClamp(next, sys->gimbal_cfg.yaw_min,
+                         sys->gimbal_cfg.yaw_max);
+      }
     }
     sys->yaw_target = next;
     s_yaw_step_sign = (int8_t)(-s_yaw_step_sign);

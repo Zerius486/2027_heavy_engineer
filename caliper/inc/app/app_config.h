@@ -236,6 +236,8 @@ typedef struct
   float kb_slow_speed_scale;   // Ctrl 慢速倍率
   uint32_t burst_hold_ms;      // 长按触发连发的判定时间（ms）
   int16_t wheel_spin_threshold;// 遥控器拨轮触发小陀螺阈值
+  bool enable_keymouse;        // 是否启用 SW2 上位键鼠模式（false 时 SW2 上位作为 DT7 云台底盘分离模式）
+  bool enable_spin;            // 是否允许小陀螺模式（存在 Yaw 软限位时强制禁止以防绕线）
 } AppInputConfig;
 
 // IMU 杆臂补偿、安装修正与热管理配置

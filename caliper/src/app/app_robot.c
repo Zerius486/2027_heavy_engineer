@@ -212,41 +212,48 @@ void GimbalTaskLoop(void)
   RobotCtrlUpdateImuSnapshot(&g_robot, &g_bmi088);
   RobotCtrlParseInput(&g_robot, &g_dt7_object, dt, now_ms);
 
-  VisionToGimbal vraw = {0};
-  bool v_ok = VisionProtocolSampleCommand(
-      &vraw, g_app_tuning_config.vision.max_extrapolate_s);
-  RobotVisionCommand vcmd = {
-      .valid = v_ok,
-      .mode = vraw.mode,
-      .yaw = vraw.yaw,
-      .yaw_velocity = vraw.yaw_velocity,
-      .yaw_acceleration = vraw.yaw_acceleration,
-      .pitch = vraw.pitch,
-      .pitch_velocity = vraw.pitch_velocity,
-      .pitch_acceleration = vraw.pitch_acceleration,
-      .fire_rate_hz = vraw.fire_rate_hz,
-  };
-  RobotCtrlUpdateVisionCommand(&g_robot, &vcmd);
+  if (g_app_tuning_config.vision.enabled)
+  {
+    VisionToGimbal vraw = {0};
+    bool v_ok = VisionProtocolSampleCommand(
+        &vraw, g_app_tuning_config.vision.max_extrapolate_s);
+    RobotVisionCommand vcmd = {
+        .valid = v_ok,
+        .mode = vraw.mode,
+        .yaw = vraw.yaw,
+        .yaw_velocity = vraw.yaw_velocity,
+        .yaw_acceleration = vraw.yaw_acceleration,
+        .pitch = vraw.pitch,
+        .pitch_velocity = vraw.pitch_velocity,
+        .pitch_acceleration = vraw.pitch_acceleration,
+        .fire_rate_hz = vraw.fire_rate_hz,
+    };
+    RobotCtrlUpdateVisionCommand(&g_robot, &vcmd);
+  }
 
   (void)DebugProtocolProcessRx(&g_robot);
   RobotCtrlStepGimbal(&g_robot, dt, now_ms);
 
-  uint32_t vtx_period = g_app_tuning_config.vision.tx_period_ms;
-  if (vtx_period == 0U)
+  if (g_app_tuning_config.vision.enabled)
   {
-    vtx_period = 2U;
-  }
-  if (!s_has_vision_tx || (uint32_t)(now_ms - s_last_vision_tx_ms) >= vtx_period)
-  {
-    RobotVisionUplinkState up = {0};
-    if (RobotCtrlBuildVisionState(&g_robot, &g_referee, &up))
+    uint32_t vtx_period = g_app_tuning_config.vision.tx_period_ms;
+    if (vtx_period == 0U)
     {
-      VisionProtocolUpdateGimbalState(up.mode, up.q, up.yaw, up.yaw_velocity,
-                                      up.pitch, up.pitch_velocity,
-                                      up.bullet_speed, up.bullet_count);
-      VisionProtocolTransmitGimbalState();
-      s_last_vision_tx_ms = now_ms;
-      s_has_vision_tx = true;
+      vtx_period = 2U;
+    }
+    if (!s_has_vision_tx ||
+        (uint32_t)(now_ms - s_last_vision_tx_ms) >= vtx_period)
+    {
+      RobotVisionUplinkState up = {0};
+      if (RobotCtrlBuildVisionState(&g_robot, &g_referee, &up))
+      {
+        VisionProtocolUpdateGimbalState(up.mode, up.q, up.yaw, up.yaw_velocity,
+                                        up.pitch, up.pitch_velocity,
+                                        up.bullet_speed, up.bullet_count);
+        VisionProtocolTransmitGimbalState();
+        s_last_vision_tx_ms = now_ms;
+        s_has_vision_tx = true;
+      }
     }
   }
 
