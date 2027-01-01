@@ -52,7 +52,6 @@ const AppChassisConfig g_app_chassis_config = {
     .wheel_radius = 0.076215f,  // 麦轮半径 152.43/2 mm (m)
     .max_speed = 3.0f,        // 最大平移线速度 (m/s)
     .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
-    .invert_strafe = true,    // 实车麦轮横移方向取反，前后与旋转保持不变
 };
 
 // 云台相对零位限位（已按实测水平零位 zero_angle=2.8410f 校准；下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）

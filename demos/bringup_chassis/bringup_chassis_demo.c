@@ -671,8 +671,7 @@ static void BringupChassisTask(void *argument)
       float wz = MotionRampUpdate(&s_ramp_omega, nw * s_max_omega,
                                   kOmegaRiseRate, kOmegaFallRate, kDt);
 
-      // 实车麦轮横移方向取反，前后与旋转保持不变
-      ChassisSetVelocity(&s_chassis, vx, -vy, wz);
+      ChassisSetVelocity(&s_chassis, vx, vy, wz);
       ChassisUpdateState(&s_chassis);
 
       float desired_rotor[kWheelCount] = {0};
