@@ -406,7 +406,7 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     break;
 
   case kDebugParamChassisB0:
-    if (!InRange(value, 10.0f, 1000.0f))
+    if (!InRange(value, 10.0f, 2000.0f))
     {
       ok = false;
       break;

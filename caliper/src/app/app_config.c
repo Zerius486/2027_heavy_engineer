@@ -171,7 +171,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 {
                     .omega_0 = 80.0f,
                     .omega_c = 20.0f,
-                    .b0 = 100.0f,
+                    .b0 = 300.0f, // 兼顾架空(~600)与整机落地(~150)的保守初值，落地后按实测微调
                     .period_ms = 1U,
                 },
             .follow_pid =

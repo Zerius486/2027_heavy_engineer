@@ -177,7 +177,7 @@ static float s_max_speed = 1.5f;
 static float s_max_omega = 3.0f;
 static float s_wheel_omega0 = 80.0f;
 static float s_wheel_omegac = 20.0f;
-static float s_wheel_b0 = 100.0f;
+static float s_wheel_b0 = 500.0f;
 static float s_cur_max = 6.0f;
 static float s_dial_pos_kp = 10.0f;
 static float s_dial_vel_kp = 0.5f;
@@ -337,7 +337,7 @@ static void ApplyCommand(const SeriaRxCommand *cmd, bool jog_mode_allowed,
       }
       break;
     case kParamWheelB0:
-      if (InRange(cmd->value, 10.0f, 1000.0f))
+      if (InRange(cmd->value, 10.0f, 2000.0f))
       {
         s_wheel_b0 = cmd->value;
         ApplyWheelLadrcGains();
