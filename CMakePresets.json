@@ -64,6 +64,14 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CALIPER_APP_MODE": "BRINGUP_CHASSIS_DEMO"
       }
+    },
+    {
+      "name": "BringupSelftestDemo",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CALIPER_APP_MODE": "BRINGUP_SELFTEST_DEMO"
+      }
     }
   ],
   "buildPresets": [
@@ -94,6 +102,10 @@
     {
       "name": "BringupChassisDemo",
       "configurePreset": "BringupChassisDemo"
+    },
+    {
+      "name": "BringupSelftestDemo",
+      "configurePreset": "BringupSelftestDemo"
     }
   ]
 }

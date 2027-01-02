@@ -77,7 +77,10 @@
 │   ├── bringup_motor/               # DM4310 匀速与纯力矩诊断 Demo
 │   ├── bringup_axis/                # 单轴带护栏闭环 + 重力/弹簧连杆补偿 Demo
 │   ├── bringup_friction/            # 无遥控双摩擦轮 1 阶 LADRC 调参 Demo
-│   └── bringup_chassis/             # 底盘 4×M3508 + DT7 + 拨弹盘 DM4310（FDCAN1）联调 Demo
+│   ├── bringup_chassis/             # 底盘 4×M3508 + DT7 + 拨弹盘 DM4310（FDCAN1）联调 Demo
+│   └── bringup_selftest/            # 零力矩全车 9 电机/3 路 CAN/DT7/IMU/裁判自检固件
+├── scripts/
+│   └── wiring_self_check.py         # 双模式（110B selftest / 114B caliper）在线/连线自检脚本
 ├── third_party/                     # FreeRTOS 源码
 ├── tests/host/                      # 主机 C11 白盒桩测试（12 项，含 RMUL / RMUC）
 └── docs/                            # 算法/应用手册、状态机图与 seria v1.4.0 工作区配置
@@ -118,12 +121,17 @@ cmake --preset BringupMotorDemo && cmake --build --preset BringupMotorDemo
 cmake --preset BringupAxisDemo && cmake --build --preset BringupAxisDemo
 cmake --preset BringupFrictionDemo && cmake --build --preset BringupFrictionDemo
 cmake --preset BringupChassisDemo && cmake --build --preset BringupChassisDemo
+cmake --preset BringupSelftestDemo && cmake --build --preset BringupSelftestDemo
 ```
 
-### 4. 运行主机 C11 白盒测试
+### 4. 运行主机 C11 白盒测试与在线自检脚本
 
 ```bash
 ./tests/host/run_all_tests.sh
+python3 scripts/wiring_self_check.py --self-test
+# 实车连线自检（配合 bringup_selftest.hex，或自动兼容 caliper.hex）
+python3 scripts/wiring_self_check.py --port COM8
+python3 scripts/wiring_self_check.py --seria-url http://127.0.0.1:17420
 ```
 
 ---
@@ -140,6 +148,7 @@ cmake --preset BringupChassisDemo && cmake --build --preset BringupChassisDemo
   - [Pitch 单轴闭环 (`docs/seria_bringup_axis.seria.json`)](docs/seria_bringup_axis.seria.json)
   - [双摩擦轮 LADRC 调参 (`docs/seria_bringup_friction.seria.json`)](docs/seria_bringup_friction.seria.json)
   - [底盘/DT7/拨弹盘联调 (`docs/seria_bringup_chassis.seria.json`)](docs/seria_bringup_chassis.seria.json)
+  - [零力矩全车连线自检 (`docs/seria_bringup_selftest.seria.json`)](docs/seria_bringup_selftest.seria.json)
 
 ## 开源协议
 
