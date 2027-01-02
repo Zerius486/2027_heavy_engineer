@@ -1,0 +1,527 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="Electron" agent="Caliper-Drawio-Generator" version="24.7.5">
+  <diagram id="diag_heavy_engineer_wiring" name="整车电气接线图">
+    <mxGraphModel dx="1800" dy="1298" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1800" pageHeight="1298" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title_banner" value="&lt;b&gt;2027 重装工程机器人整车电气接线图（完整正赛形态 · 无超级电容）&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#64748B&quot; style=&quot;font-size:10px;&quot;&gt;主控：达妙 DM-MC02 (STM32H723VG + 板载 BMI088)  |  电机：3× DM4310 + 6× M3508  |  总线：3× FDCAN (1 Mbps) + 4× UART  |  依据 app_config.c / stm32.toml&lt;/font&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=15;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="30" y="4" width="1740" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="zone_upper" value="" style="swimlane;whiteSpace=wrap;html=1;startSize=0;rounded=1;arcSize=3;fillColor=none;swimlaneFillColor=#FFFFFF;swimlaneHeadColor=none;strokeColor=#CBD5E1;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="30" y="62" width="1740" height="272" as="geometry" />
+        </mxCell>
+        <mxCell id="zone_turret" value="" style="swimlane;whiteSpace=wrap;html=1;startSize=0;rounded=1;arcSize=3;fillColor=none;swimlaneFillColor=#FFFFFF;swimlaneHeadColor=none;strokeColor=#CBD5E1;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="30" y="350" width="1740" height="308" as="geometry" />
+        </mxCell>
+        <mxCell id="zone_chassis" value="" style="swimlane;whiteSpace=wrap;html=1;startSize=0;rounded=1;arcSize=3;fillColor=none;swimlaneFillColor=#FFFFFF;swimlaneHeadColor=none;strokeColor=#CBD5E1;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="30" y="674" width="1740" height="598" as="geometry" />
+        </mxCell>
+        <mxCell id="grp_turret_ref" value="" style="swimlane;whiteSpace=wrap;html=1;startSize=0;rounded=1;arcSize=8;fillColor=none;swimlaneFillColor=none;swimlaneHeadColor=none;strokeColor=#64748B;strokeWidth=1.4;dashed=1;dashPattern=8 5;" vertex="1" parent="1">
+          <mxGeometry x="55" y="94" width="410" height="156" as="geometry" />
+        </mxCell>
+        <mxCell id="card_notes" value="" style="swimlane;whiteSpace=wrap;html=1;startSize=0;rounded=1;arcSize=6;fillColor=none;swimlaneFillColor=#F8FAFC;swimlaneHeadColor=none;strokeColor=#E2E8F0;strokeWidth=1.2;" vertex="1" parent="1">
+          <mxGeometry x="50" y="374" width="420" height="266" as="geometry" />
+        </mxCell>
+        <mxCell id="zone_upper_lbl" value="云台上部" style="text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=top;whiteSpace=wrap;rounded=0;fontSize=24;fontStyle=1;fontColor=#B0BAC5;" vertex="1" parent="1">
+          <mxGeometry x="1560" y="68" width="190" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="zone_turret_lbl" value="云台塔台" style="text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=top;whiteSpace=wrap;rounded=0;fontSize=24;fontStyle=1;fontColor=#B0BAC5;" vertex="1" parent="1">
+          <mxGeometry x="1560" y="356" width="190" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="zone_chassis_lbl" value="底盘" style="text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=top;whiteSpace=wrap;rounded=0;fontSize=24;fontStyle=1;fontColor=#B0BAC5;" vertex="1" parent="1">
+          <mxGeometry x="1560" y="680" width="190" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_can1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1976D2;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#1565C0;fontStyle=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="55" y="696" as="sourcePoint" />
+            <mxPoint x="92" y="696" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="leg_can1_t" value="FDCAN1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=9.5;fontStyle=1;fontColor=#1565C0;" vertex="1" parent="1">
+          <mxGeometry x="96" y="687" width="54" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_can2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C8961E;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#9A7008;fontStyle=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="154" y="696" as="sourcePoint" />
+            <mxPoint x="191" y="696" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="leg_can2_t" value="FDCAN2" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=9.5;fontStyle=1;fontColor=#9A7008;" vertex="1" parent="1">
+          <mxGeometry x="195" y="687" width="54" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_can3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8B2635;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#7A1F2D;fontStyle=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="253" y="696" as="sourcePoint" />
+            <mxPoint x="290" y="696" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="leg_can3_t" value="FDCAN3" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=9.5;fontStyle=1;fontColor=#7A1F2D;" vertex="1" parent="1">
+          <mxGeometry x="294" y="687" width="54" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_pwr" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="352" y="696" as="sourcePoint" />
+            <mxPoint x="389" y="696" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="leg_pwr_t" value="24V 电源" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=9.5;fontStyle=1;fontColor=#B71C1C;" vertex="1" parent="1">
+          <mxGeometry x="393" y="687" width="62" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_sig" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="55" y="716" as="sourcePoint" />
+            <mxPoint x="92" y="716" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="leg_sig_t" value="串口 / 航空线" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=9.5;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="96" y="707" width="90" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_usb" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0284C7;strokeWidth=1.9;startArrow=none;endArrow=none;fontSize=9;fontColor=#0369A1;fontStyle=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="192" y="716" as="sourcePoint" />
+            <mxPoint x="229" y="716" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="leg_usb_t" value="USB 3.0" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=9.5;fontStyle=1;fontColor=#0369A1;" vertex="1" parent="1">
+          <mxGeometry x="233" y="707" width="60" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="notes_body" value="&lt;b&gt;接线与接口规范&lt;/b&gt;&lt;br&gt;* 未特殊标注 CAN 线接口均为 &lt;b&gt;GH1.25-2p&lt;/b&gt;&lt;br&gt;* 航空线接口均为 &lt;b&gt;M8 4p&lt;/b&gt;（图传 / 测速 / 裁判主控 / 灯条）&lt;br&gt;* 电机 3508 &amp;amp; C620：三相线 + GH1.25-7pin&lt;br&gt;&amp;nbsp;&amp;nbsp;底盘动力 19:1 减速箱；摩擦轮 1:1 无减速箱&lt;br&gt;* 电机 DM4310：MIT 模式 + &lt;b&gt;XT30 (2+2)&lt;/b&gt; 供电/CAN 一体&lt;br&gt;* 供电拓扑：&lt;b&gt;无超级电容&lt;/b&gt;，Yaw 与拨弹盘接 Chassis 24V；&lt;br&gt;&amp;nbsp;&amp;nbsp;Pitch 接 Gimbal 24V；双摩擦轮接 Ammo 24V&lt;br&gt;* 主控板载 BMI088 IMU：&lt;b&gt;SPI2 + TIM3_CH4 恒温&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=10.5;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="66" y="388" width="390" height="168" as="geometry" />
+        </mxCell>
+        <mxCell id="notes_pill_hdr" value="&lt;b&gt;常用接口类型：&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="66" y="564" width="100" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r1_0" value="GH1.25-2p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="66" y="588" width="66" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r1_1" value="2+2" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="140" y="588" width="38" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r1_2" value="XT60" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="186" y="588" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r1_3" value="XT30" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="238" y="588" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r1_4" value="M8 4p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="290" y="588" width="50" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r1_5" value="USB 3.0" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="348" y="588" width="56" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r2_0" value="GH1.25-3p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="66" y="613" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r2_1" value="GH1.25-4p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="142" y="613" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r2_2" value="GH1.25-6p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="218" y="613" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="pill_r2_3" value="GH1.25-7p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="294" y="613" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="slip_ring" value="&lt;b&gt;12线导电滑环&lt;/b&gt;（FDCAN3 + Gimbal 24V + Ammo 24V + 航空线）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#B78900;strokeWidth=2.0;fontColor=#4A3600;fontSize=11;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="500" y="314" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="grp_turret_ref_lbl" value="云台裁判外设（经滑环航空线）" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#334155;fontSize=9;fontColor=#64748B;align=center;" vertex="1" parent="1">
+          <mxGeometry x="130" y="100" width="260" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="vtx" value="&lt;b&gt;图传发送端&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;VTM / 24V+串口&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="75" y="134" width="150" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="speed_mod" value="&lt;b&gt;42mm 测速模块&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;弹速检测 / 裁判&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="285" y="134" width="160" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="pitch_motor" value="&lt;b&gt;Pitch 电机&lt;/b&gt;&lt;br&gt;DM4310（MIT 1:1）&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x02 / Rx 0x12&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="600" y="130" width="190" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="fric_r" value="&lt;b&gt;右摩擦轮（ID 1）&lt;/b&gt;&lt;br&gt;M3508 无减速箱 1:1 + C620&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x200 / Rx 0x201&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="940" y="130" width="195" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="fric_l" value="&lt;b&gt;左摩擦轮（ID 2）&lt;/b&gt;&lt;br&gt;M3508 无减速箱 1:1 + C620&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x200 / Rx 0x202&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1275" y="130" width="195" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="camera" value="&lt;b&gt;工业相机&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#1565C0&quot;&gt;全局快门 · 视觉采集&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1976D2;strokeWidth=1.8;fontColor=#0D3C61;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="384" width="165" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="minipc" value="&lt;b&gt;MiniPC 视觉上位机&lt;/b&gt;&lt;br&gt;自瞄解算（921600 bps）&lt;br&gt;&lt;font color=&quot;#1565C0&quot;&gt;24V 供电 · 视觉协议 AB&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1976D2;strokeWidth=1.8;fontColor=#0D3C61;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="494" width="185" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="yaw_motor" value="&lt;b&gt;Yaw 电机&lt;/b&gt;&lt;br&gt;DM4310（MIT 1:1）&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x01 / Rx 0x11&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1365" y="494" width="195" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="battery" value="&lt;b&gt;电池 24V (6S LiPo)&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;整车动力输入&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="734" width="145" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="ref_ctrl" value="&lt;b&gt;裁判主控模块&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;主控状态与显示&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="822" width="155" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="light_bar" value="&lt;b&gt;状态灯条&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;血量 / 阵营指示&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="886" width="155" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="rfid" value="&lt;b&gt;RFID 模块&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;增益区读卡&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="950" width="155" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="armor_1" value="&lt;b&gt;装甲板 1&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;前&lt;/font&gt;&lt;/b&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="1158" width="118" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="armor_2" value="&lt;b&gt;装甲板 2&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;左&lt;/font&gt;&lt;/b&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="209" y="1158" width="118" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="armor_3" value="&lt;b&gt;装甲板 3&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;后&lt;/font&gt;&lt;/b&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="363" y="1158" width="118" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="armor_4" value="&lt;b&gt;装甲板 4&lt;br&gt;&lt;font color=&quot;#33691E&quot;&gt;右&lt;/font&gt;&lt;/b&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="517" y="1158" width="118" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="pwr_mgmt" value="&lt;b&gt;裁判电源管理模块&lt;/b&gt;&lt;br&gt;RoboMaster 2027&lt;br&gt;&lt;font color=&quot;#558B2F&quot;&gt;无超级电容直连架构&lt;br&gt;Gimbal / Ammo / Chassis / MiniPC&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#558B2F;strokeWidth=1.8;fontColor=#1B3A13;fontSize=11.5;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="480" y="793" width="200" height="205" as="geometry" />
+        </mxCell>
+        <mxCell id="mc02" value="&lt;b&gt;达妙 DM-MC02 主控板&lt;/b&gt;&lt;br&gt;STM32H723VG · 480 MHz&lt;br&gt;板载 BMI088（SPI2 + TIM3 恒温）&lt;br&gt;&lt;font color=&quot;#6B4F00&quot;&gt;DC24_0 可控输出 · 3×FDCAN&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#B78900;strokeWidth=2.0;fontColor=#4A3600;fontSize=11;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="840" y="798" width="240" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="dt7" value="&lt;b&gt;DT7 接收机&lt;/b&gt;&lt;br&gt;DBUS 100 kbps&lt;br&gt;&lt;font color=&quot;#475569&quot;&gt;8E2 反相&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#475569;strokeWidth=1.6;fontColor=#1E293B;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="820" y="966" width="135" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="dap" value="&lt;b&gt;Horco CMSIS-DAP v2&lt;/b&gt;&lt;br&gt;UART7 115200 + SWD&lt;br&gt;&lt;font color=&quot;#475569&quot;&gt;烧录 / seria 遥测&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#475569;strokeWidth=1.6;fontColor=#1E293B;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="978" y="966" width="162" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="chassis_pdb" value="&lt;b&gt;底盘分电板&lt;/b&gt;&lt;br&gt;Chassis 24V 分电 + FDCAN1 集线&lt;br&gt;&lt;font color=&quot;#6B4F00&quot;&gt;供底盘 4×M3508 + Yaw + 拨弹盘&lt;/font&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#B78900;strokeWidth=2.0;fontColor=#4A3600;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="883" width="295" height="102" as="geometry" />
+        </mxCell>
+        <mxCell id="dial_motor" value="&lt;b&gt;拨弹盘电机&lt;/b&gt;&lt;br&gt;DM4310（MIT 1:1）&lt;br&gt;7 槽 · Tx 0x03 / Rx 0x13" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1600" y="893" width="152" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="wheel_lf" value="&lt;b&gt;底盘左前 LF&lt;/b&gt;&lt;br&gt;M3508 (19:1) + C620&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x200 / Rx 0x201&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="800" y="1156" width="175" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="wheel_lb" value="&lt;b&gt;底盘左后 LB&lt;/b&gt;&lt;br&gt;M3508 (19:1) + C620&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x200 / Rx 0x202&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1045" y="1156" width="175" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="wheel_rb" value="&lt;b&gt;底盘右后 RB&lt;/b&gt;&lt;br&gt;M3508 (19:1) + C620&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x200 / Rx 0x203&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1290" y="1156" width="175" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="wheel_rf" value="&lt;b&gt;底盘右前 RF&lt;/b&gt;&lt;br&gt;M3508 (19:1) + C620&lt;br&gt;&lt;font color=&quot;#5B4B8A&quot;&gt;Tx 0x200 / Rx 0x204&lt;/font&gt;" style="rounded=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#674EA7;strokeWidth=1.8;fontColor=#2E1A47;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1535" y="1156" width="175" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="b_speed_m8" value="M8 4p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="374" y="211" width="46" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pitch_22" value="2+2" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="610" y="217" width="40" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pitch_can3" value="GH1.25-2p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="748" y="217" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_fricr_xt30" value="XT30" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1046" y="217" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_fricl_xt30" value="XT30" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1381" y="217" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_minipc_u10" value="GH1.25-4p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1018" y="577" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_minipc_xt30" value="XT30" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1164" y="577" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_yaw_can2" value="GH1.25-2p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1338" y="581" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_yaw_22" value="2+2" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1509" y="581" width="40" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_bat_xt60" value="XT60" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="206" y="733" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pwr_xt60_in" value="XT60" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="428" y="784" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pwr_m8" value="M8 4p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="426" y="822" width="46" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pwr_rfid" value="GH1.25-6p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="404" y="983" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pwr_armor" value="GH1.25-6p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="586" y="1006" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pwr_mp" value="XT30" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="687" y="797" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pwr_u1" value="GH1.25-3p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="686" y="896" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pwr_ch" value="XT60" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="687" y="962" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_mc_xt30_in" value="XT30" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="789" y="797" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_mc_u1" value="GH1.25-3p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="764" y="896" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_mc_dc24" value="XT30" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1058" y="770" width="44" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_dt7_3p" value="GH1.25-3p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="796" y="940" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_dap_4p" value="GH1.25-4p" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1084" y="940" width="68" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_pdb_ch_in" value="XT60" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1188" y="964" width="40" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="b_dial_22" value="2+2" style="rounded=1;arcSize=35;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;strokeWidth=1.0;fontSize=8.5;fontColor=#334155;align=center;verticalAlign=middle;spacingLeft=2;spacingRight=2;spacingTop=1;spacingBottom=1;" vertex="1" parent="1">
+          <mxGeometry x="1544" y="966" width="40" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="e_vtx_spd" value="航空线" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="vtx" target="speed_mod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_spd_sr" value="航空线 (M8 4p)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.0811;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="speed_mod" target="slip_ring">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="365" y="274" />
+              <mxPoint x="560" y="274" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_pitch_pwr" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.3158;exitY=1;exitDx=0;exitDy=0;entryX=0.2162;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pitch_motor" target="slip_ring">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pitch_pwr_lbl" value="Gimbal 24V" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#B71C1C;fontStyle=1;" vertex="1" connectable="0" parent="e_pitch_pwr">
+          <mxGeometry x="0.18" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pitch_sr_can3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8B2635;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#7A1F2D;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.7368;exitY=1;exitDx=0;exitDy=0;entryX=0.3243;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pitch_motor" target="slip_ring">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pitch_sr_can3_lbl" value="FDCAN3" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#7A1F2D;fontStyle=1;" vertex="1" connectable="0" parent="e_pitch_sr_can3">
+          <mxGeometry x="0.52" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_can3_p_r" value="FDCAN3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8B2635;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#7A1F2D;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.3077;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pitch_motor" target="fric_r">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="695" y="94" />
+              <mxPoint x="1000" y="94" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_can3_r_l" value="FDCAN3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8B2635;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#7A1F2D;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.7179;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="fric_r" target="fric_l">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1080" y="94" />
+              <mxPoint x="1372.5" y="94" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ammo_r" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.7264;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="slip_ring" target="fric_r">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ammo_r_lbl" value="Ammo 24V" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#B71C1C;fontStyle=1;" vertex="1" connectable="0" parent="e_ammo_r">
+          <mxGeometry x="-0.16" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ammo_l" value="Ammo 24V" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.9054;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="slip_ring" target="fric_l">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1170" y="262" />
+              <mxPoint x="1372.5" y="262" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sr_ref" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0.0811;exitY=1;exitDx=0;exitDy=0;entryX=0.175;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="slip_ring" target="pwr_mgmt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="560" y="710" />
+              <mxPoint x="515" y="710" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sr_ref_lbl" value="航空线" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#334155;" vertex="1" connectable="0" parent="e_sr_ref">
+          <mxGeometry x="-0.55" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_sr_gimbal" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.1892;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="slip_ring" target="pwr_mgmt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="640" y="732" />
+              <mxPoint x="580" y="732" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sr_gimbal_lbl" value="Gimbal 24V" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#B71C1C;fontStyle=1;" vertex="1" connectable="0" parent="e_sr_gimbal">
+          <mxGeometry x="-0.35" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_sr_ammo" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.2973;exitY=1;exitDx=0;exitDy=0;entryX=0.825;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="slip_ring" target="pwr_mgmt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="720" y="754" />
+              <mxPoint x="645" y="754" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_sr_ammo_lbl" value="Ammo 24V" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#B71C1C;fontStyle=1;" vertex="1" connectable="0" parent="e_sr_ammo">
+          <mxGeometry x="-0.12" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_sr_can3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8B2635;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#7A1F2D;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.5743;exitY=1;exitDx=0;exitDy=0;entryX=0.3542;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="slip_ring" target="mc02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_sr_can3_lbl" value="FDCAN3" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#7A1F2D;fontStyle=1;" vertex="1" connectable="0" parent="e_sr_can3">
+          <mxGeometry x="-0.22" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_cam_mp" value="USB 3.0" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0284C7;strokeWidth=1.9;startArrow=none;endArrow=none;fontSize=9;fontColor=#0369A1;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="camera" target="minipc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_mp_u10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0.2432;exitY=1;exitDx=0;exitDy=0;entryX=0.7083;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="minipc" target="mc02">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1095" y="716" />
+              <mxPoint x="1010" y="716" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_mp_u10_lbl" value="USART10 (921600)" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#334155;" vertex="1" connectable="0" parent="e_mp_u10">
+          <mxGeometry x="-0.52" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_mp_dc24" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.5676;exitY=1;exitDx=0;exitDy=0;entryX=0.875;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="minipc" target="mc02">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1155" y="744" />
+              <mxPoint x="1050" y="744" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_mp_dc24_lbl" value="DC24_0 (24V)" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#B71C1C;fontStyle=1;" vertex="1" connectable="0" parent="e_mp_dc24">
+          <mxGeometry x="-0.22" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_yaw_can2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C8961E;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#9A7008;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.2564;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.2586;entryDx=0;entryDy=0;" edge="1" parent="1" source="yaw_motor" target="mc02">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1415" y="828" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_yaw_can2_lbl" value="FDCAN2" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#9A7008;fontStyle=1;" vertex="1" connectable="0" parent="e_yaw_can2">
+          <mxGeometry x="-0.48" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_yaw_pwr" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.6923;exitY=1;exitDx=0;exitDy=0;entryX=0.9153;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="yaw_motor" target="chassis_pdb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_yaw_pwr_lbl" value="Chassis 24V" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#B71C1C;fontStyle=1;" vertex="1" connectable="0" parent="e_yaw_pwr">
+          <mxGeometry x="0" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_bat_pwr" value="输入 24V" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.0976;entryDx=0;entryDy=0;" edge="1" parent="1" source="battery" target="pwr_mgmt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="405" y="762" />
+              <mxPoint x="405" y="813" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_refctrl_pwr" value="航空线 (黑)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.2683;entryDx=0;entryDy=0;" edge="1" parent="1" source="ref_ctrl" target="pwr_mgmt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_light_pwr" value="航空线 (M8 4p)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5756;entryDx=0;entryDy=0;" edge="1" parent="1" source="light_bar" target="pwr_mgmt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_rfid_pwr" value="RFID (GH1.25-6p)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.8927;entryDx=0;entryDy=0;" edge="1" parent="1" source="rfid" target="pwr_mgmt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pwr_armor4" value="Armor (6p)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0.48;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pwr_mgmt" target="armor_4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_a4_a3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="armor_4" target="armor_3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_a3_a2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="armor_3" target="armor_2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_a2_a1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="armor_2" target="armor_1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pwr_mc_24v" value="MiniPC 24V" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.1707;exitDx=0;exitDy=0;entryX=0;entryY=0.2586;entryDx=0;entryDy=0;" edge="1" parent="1" source="pwr_mgmt" target="mc02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pwr_mc_u1" value="User / USART1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.4244;exitDx=0;exitDy=0;entryX=0;entryY=0.7069;entryDx=0;entryDy=0;" edge="1" parent="1" source="pwr_mgmt" target="mc02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pwr_chassis_pdb" value="Chassis 24V (XT60)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.7854;exitDx=0;exitDy=0;entryX=0;entryY=0.7157;entryDx=0;entryDy=0;" edge="1" parent="1" source="pwr_mgmt" target="chassis_pdb">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="745" y="954" />
+              <mxPoint x="745" y="1063" />
+              <mxPoint x="1185" y="1063" />
+              <mxPoint x="1185" y="956" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_dt7_mc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.1979;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="dt7" target="mc02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_dt7_mc_lbl" value="UART5" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#334155;" vertex="1" connectable="0" parent="e_dt7_mc">
+          <mxGeometry x="0.12" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_dap_mc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.7;startArrow=none;endArrow=none;fontSize=9;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=0.3827;exitY=0;exitDx=0;exitDy=0;entryX=0.8333;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="dap" target="mc02">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_dap_mc_lbl" value="UART7+SWD" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;labelBackgroundColor=#FFFFFF;fontSize=9;fontColor=#334155;" vertex="1" connectable="0" parent="e_dap_mc">
+          <mxGeometry x="0.12" y="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_mc_pdb_can1" value="FDCAN1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1976D2;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#1565C0;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.8621;exitDx=0;exitDy=0;entryX=0;entryY=0.1471;entryDx=0;entryDy=0;" edge="1" parent="1" source="mc02" target="chassis_pdb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pdb_dial_can1" value="CAN1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1976D2;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#1565C0;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.2941;exitDx=0;exitDy=0;entryX=0;entryY=0.2381;entryDx=0;entryDy=0;" edge="1" parent="1" source="chassis_pdb" target="dial_motor">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pdb_dial_pwr" value="24V" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.7157;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" edge="1" parent="1" source="chassis_pdb" target="dial_motor">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pdb_wlf_pwr" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.1186;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="chassis_pdb" target="wheel_lf">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1265" y="1096" />
+              <mxPoint x="887.5" y="1096" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_pdb_wlb_pwr" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.3559;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="chassis_pdb" target="wheel_lb">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1335" y="1120" />
+              <mxPoint x="1132.5" y="1120" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_pdb_wrb_pwr" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.6102;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="chassis_pdb" target="wheel_rb">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1410" y="1120" />
+              <mxPoint x="1377.5" y="1120" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_pdb_wrf_pwr" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C62828;strokeWidth=2.6;startArrow=none;endArrow=none;fontSize=9.5;fontColor=#B71C1C;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.8644;exitY=1;exitDx=0;exitDy=0;entryX=0.4;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="chassis_pdb" target="wheel_rf">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1485" y="1096" />
+              <mxPoint x="1605" y="1096" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_dial_wrf_can1" value="FDCAN1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1976D2;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#1565C0;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.8057;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="dial_motor" target="wheel_rf">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wrf_wrb_can1" value="CAN1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1976D2;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#1565C0;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="wheel_rf" target="wheel_rb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wrb_wlb_can1" value="CAN1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1976D2;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#1565C0;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="wheel_rb" target="wheel_lb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wlb_wlf_can1" value="CAN1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1976D2;strokeWidth=1.8;dashed=1;dashPattern=8 5;startArrow=none;endArrow=none;fontSize=9;fontColor=#1565C0;fontStyle=1;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="wheel_lb" target="wheel_lf">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
