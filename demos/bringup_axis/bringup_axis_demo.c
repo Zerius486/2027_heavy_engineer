@@ -137,6 +137,7 @@ typedef enum
   kAxisActionEnableZero = 0x03U,
   kAxisActionEnableHold = 0x04U,
   kAxisActionDisable = 0x05U,
+  kAxisActionSaveHwZero = 0x06U,
 } BringupAxisActionId;
 
 #pragma pack(push, 1)
@@ -181,6 +182,7 @@ static bool s_enable_req = false;
 static bool s_estop = false;
 static bool s_safety_tripped = false;
 static bool s_clear_err_req = false;
+static bool s_save_hw_zero_req = false;
 static bool s_was_closed_loop = false;
 static bool s_has_telemetry_tx = false;
 static uint32_t s_last_telemetry_ms = 0U;
@@ -311,6 +313,14 @@ static void ApplyCommand(const SeriaRxCommand *cmd, bool online, float axis_rel)
       PidReset(&s_pos_pid);
       PidReset(&s_vel_pid);
       s_was_closed_loop = false;
+      break;
+    case kAxisActionSaveHwZero:
+      if (!s_enable_req && !s_was_closed_loop && online)
+      {
+        s_save_hw_zero_req = true;
+        s_safety_tripped = false;
+        s_target_rad = 0.0f;
+      }
       break;
     default:
       break;
@@ -466,12 +476,24 @@ static void BringupAxisTask(void *argument)
     bool should_tx = false;
     bool clear_req = s_clear_err_req;
     s_clear_err_req = false;
-    (void)DmMotorServiceStep(&s_motor, &s_tracker, &s_svc_cfg, active,
-                             clear_req, 0.0f, 0.0f, 0.0f, 0.0f, torque_cmd,
-                             now_ms, &tx_id, tx_data, &should_tx);
-    if (should_tx)
+    bool save_zero_req = s_save_hw_zero_req;
+    s_save_hw_zero_req = false;
+    if (save_zero_req && !active && !s_was_closed_loop &&
+        snap.guard_state == kPeripheralStateDisabled)
     {
-      (void)FdcanTransmit(&BRINGUP_CAN_HANDLE, tx_data, 8U, tx_id);
+      DmMotorPackZeroOffset(&s_motor, tx_data);
+      (void)FdcanTransmit(&BRINGUP_CAN_HANDLE, tx_data, 8U,
+                          DmMotorTxId(&s_motor));
+    }
+    else
+    {
+      (void)DmMotorServiceStep(&s_motor, &s_tracker, &s_svc_cfg, active,
+                               clear_req, 0.0f, 0.0f, 0.0f, 0.0f, torque_cmd,
+                               now_ms, &tx_id, tx_data, &should_tx);
+      if (should_tx)
+      {
+        (void)FdcanTransmit(&BRINGUP_CAN_HANDLE, tx_data, 8U, tx_id);
+      }
     }
 
     if (!s_has_telemetry_tx ||

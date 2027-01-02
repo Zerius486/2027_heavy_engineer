@@ -342,6 +342,18 @@
       "lineEnding": "none",
       "checksum": "crc16_modbus",
       "intervalMs": 0
+    },
+    {
+      "id": "cmd_save_hw_zero",
+      "name": "保存硬件零点 (0xFE, 需失能)",
+      "group": "零位标定",
+      "kind": "trigger",
+      "color": "warning",
+      "payload": "AA 55 02 06 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
     }
   ]
 }

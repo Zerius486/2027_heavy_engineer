@@ -55,7 +55,7 @@ const AppChassisConfig g_app_chassis_config = {
 };
 
 // 云台相对零位限位（已装滑环：Yaw 不设软件限位，yaw_min == yaw_max == 0.0f；
-// Pitch 已按实测水平零位 zero_angle=2.8410f 校准，下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）
+// Pitch 水平位置通过 0xFE 保存为硬件零点（zero_angle=0.0f），下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）
 const AppGimbalConfig g_app_gimbal_config = {
     .yaw_min = 0.0f, // 已装滑环，Yaw 无限位
     .yaw_max = 0.0f, // 已装滑环，Yaw 无限位
@@ -129,7 +129,7 @@ const AppRobotMotorMap g_app_motor_map = {
             .tx_id = 0x02U,
             .rx_id = 0x12U,
             .reduction_ratio = 1.0f,
-            .zero_angle = 2.8410f, // 按实测水平零位微调（2.9142 - 0.0732；direction=-1.0 时水平 raw=-2.8410）
+            .zero_angle = 0.0f, // 水平位置通过 0xFE 保存为硬件零点，确保 -0.27..+1.13 rad 远离 ±π 边界
             .direction = -1.0f,    // 抬头时 raw_rad 由 -2.5416 减至 -4.0057
         },
     .shoot_friction =

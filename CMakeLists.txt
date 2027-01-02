@@ -104,10 +104,10 @@ elseif(CALIPER_APP_MODE STREQUAL "BRINGUP_AXIS_DEMO")
         "caliper/src/algorithm/alg_motion.c"
         "caliper/src/algorithm/alg_gravity_comp.c"
     )
-    # 注入 2027 重装实测 Pitch 标定参数，保持 demos/bringup_axis/bringup_axis_demo.c 与上游零差异
+    # 注入 2027 重装实测 Pitch 标定参数（水平位置通过 0xFE 写入硬件零点，zero_angle 归零）
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         BRINGUP_MOTOR_DIR=-1
-        BRINGUP_AXIS_ZERO_ANGLE=2.8410f
+        BRINGUP_AXIS_ZERO_ANGLE=0.0f
         BRINGUP_AXIS_MIN_RAD=-0.27f
         BRINGUP_AXIS_MAX_RAD=1.13f
         BRINGUP_GRAV_KG=2.9588f
