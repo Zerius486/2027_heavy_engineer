@@ -205,10 +205,10 @@
     {
       "id": "vel_kp",
       "name": "Vel Kp",
-      "val": 0.8,
+      "val": 0.12,
       "min": 0.0,
       "max": 3.0,
-      "step": 0.05,
+      "step": 0.02,
       "digits": 2,
       "template": "AA 55 01 03 {{val:f32_le}}",
       "mode": "hex",
@@ -261,7 +261,7 @@
     {
       "id": "torque_max",
       "name": "Torque Max (Nm)",
-      "val": 3.0,
+      "val": 2.0,
       "min": 0.5,
       "max": 6.0,
       "step": 0.5,
@@ -290,9 +290,9 @@
   "parameterPresets": [
     {
       "id": "preset_safe",
-      "name": "保守初试 (3Nm/纯PID)",
+      "name": "裸机安全初试 (2Nm/vel_kp=0.12)",
       "color": "success",
-      "values": { "pos_kp": 10.0, "vel_kp": 0.8, "vel_ki": 0.3, "mit_kd": 0.0, "td_r": 40.0, "torque_max": 3.0 }
+      "values": { "pos_kp": 10.0, "vel_kp": 0.12, "vel_ki": 0.3, "mit_kd": 0.0, "td_r": 40.0, "torque_max": 2.0 }
     },
     {
       "id": "preset_damp",

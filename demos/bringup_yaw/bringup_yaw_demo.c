@@ -136,7 +136,7 @@ static float s_zero_angle = 0.0f;
 static float s_target_rad = 0.0f;
 static float s_mit_kd = 0.0f;
 static float s_td_r = 40.0f;
-static float s_torque_max = 3.0f;
+static float s_torque_max = 2.0f;
 static float s_step_amp_rad = 0.30f;
 
 static const osThreadAttr_t s_task_attr = {
@@ -349,7 +349,7 @@ static void BringupYawTask(void *argument)
       .integral_max = 1.0f,
   };
   PidConfig vel_cfg = {
-      .kp = 0.8f,
+      .kp = 0.12f,
       .ki = 0.3f,
       .kd = 0.0f,
       .sampling_time = (float)kControlPeriodMs * 0.001f,
@@ -357,7 +357,7 @@ static void BringupYawTask(void *argument)
       .is_derivativeonfeedback_enabled = true,
       .is_antiwindup_enabled = true,
       .output_max = s_torque_max,
-      .integral_max = 2.0f,
+      .integral_max = 1.0f,
   };
   PidInit(&s_pos_pid, &pos_cfg);
   PidInit(&s_vel_pid, &vel_cfg);
@@ -441,7 +441,10 @@ static void BringupYawTask(void *argument)
       TdNlUpdate(&s_yaw_td, s_target_rad, dt);
       td_ref_rad = MathClamp(s_yaw_td.x1, kYawMinRad, kYawMaxRad);
 
-      float vel_ref = PidCalculate(&s_pos_pid, td_ref_rad, axis_rad);
+      float vel_ff = (td_ref_rad == s_yaw_td.x1) ? (0.9f * s_yaw_td.x2) : 0.0f;
+      float vel_ref =
+          MathClamp(PidCalculate(&s_pos_pid, td_ref_rad, axis_rad) + vel_ff,
+                    -12.0f, 12.0f);
       float raw_torque = PidCalculate(&s_vel_pid, vel_ref, omega);
       torque_cmd = MathClamp(raw_torque, -s_torque_max, s_torque_max);
       torq_sat = s_vel_pid.is_saturated ||

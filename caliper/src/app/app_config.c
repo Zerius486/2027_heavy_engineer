@@ -234,17 +234,17 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .yaw_vel_pid =
                 {
-                    .kp = 0.6f,
-                    .ki = 2.0f,
+                    .kp = 0.12f, // 裸电机安全初调值，消除高频自激抖动
+                    .ki = 0.3f,  // 同步压小内环积分，避免裸机过冲
                     .kd = 0.0f,
                     .sampling_time = 0.001f,
                     .inv_dt = 1000.0f,
                     .is_derivativeonfeedback_enabled = true,
                     .is_antiwindup_enabled = true,
-                    .output_max = 6.0f,
-                    .integral_max = 2.0f,
+                    .output_max = 2.0f,   // 裸电机限幅 2 Nm
+                    .integral_max = 1.0f, // 同步收窄积分限幅
                 },
-            .use_ladrc_vel_loop = false, // 使用台架实测验证的串级 PID（Pitch 21.5/1.25/2.0，Yaw 12.0/0.6/2.0）
+            .use_ladrc_vel_loop = false, // 使用普通串级 PID（避免大惯量 LADRC b0=25 推裸电机抖动）
             .yaw_vel_ladrc =
                 {
                     .omega_0 = 60.0f,
@@ -266,7 +266,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .yaw_td_r = 150.0f,
             .yaw_td_h = 0.015f,
-            .yaw_torque_max = 6.0f,
+            .yaw_torque_max = 2.0f, // 裸电机安全限幅 2 Nm（与 yaw_vel_pid.output_max 一致）
             .use_imu_yaw_comp = false, // 控制板非固连阶段禁用底盘 IMU Yaw 补偿，纯编码器控制防漂移
             .yaw_powered_by_chassis = true,
             // 基于实测 DM4310 参数（R=0.622411 Ω, λ=0.00439826 Wb, Pn=14, N=10, b=1.94087e-4）换算：
