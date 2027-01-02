@@ -1,6 +1,6 @@
 {
   "version": "1.4.0",
-  "profileName": "2027 重装 — Yaw 单轴调试 (FDCAN2 / 默认失能)",
+  "profileName": "2027 重装 — Yaw 单轴调试 (FDCAN2 + DT7 / 滑环无限位)",
   "locale": "zh-CN",
   "theme": "light",
   "sourceKind": "serial",
@@ -165,7 +165,9 @@
           "TRQ_SAT",
           "ZERO_SET",
           "DIR_NEG",
-          "MIT_KD_ON"
+          "MIT_KD_ON",
+          "RC_OK",
+          "RC_ACT"
         ]
       }
     },
@@ -176,11 +178,11 @@
   "customSliders": [
     {
       "id": "target_rad",
-      "name": "Target Yaw (rad, ±1.50)",
+      "name": "Target Yaw (rad, ±3.14)",
       "val": 0.0,
-      "min": -1.50,
-      "max": 1.50,
-      "step": 0.05,
+      "min": -3.14,
+      "max": 3.14,
+      "step": 0.10,
       "digits": 2,
       "template": "AA 55 01 01 {{val:f32_le}}",
       "mode": "hex",
@@ -285,6 +287,20 @@
       "lineEnding": "none",
       "checksum": "crc16_modbus",
       "sendOnRelease": true
+    },
+    {
+      "id": "rc_yaw_rate",
+      "name": "RC Yaw Rate (rad/s)",
+      "val": 1.5,
+      "min": 0.2,
+      "max": 4.0,
+      "step": 0.1,
+      "digits": 1,
+      "template": "AA 55 01 09 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
     }
   ],
   "parameterPresets": [
@@ -296,15 +312,15 @@
     },
     {
       "id": "preset_damp",
-      "name": "压过冲推荐 (MIT_kd=0.35/TD=40)",
+      "name": "滑环负载推荐 (3.5Nm/kp=0.55/ki=0.8/kd=0.20)",
       "color": "primary",
-      "values": { "pos_kp": 12.0, "vel_kp": 0.8, "vel_ki": 0.2, "mit_kd": 0.35, "td_r": 40.0, "torque_max": 4.5 }
+      "values": { "pos_kp": 12.0, "vel_kp": 0.55, "vel_ki": 0.8, "mit_kd": 0.20, "td_r": 40.0, "torque_max": 3.5 }
     },
     {
       "id": "preset_stiff",
-      "name": "高刚性验证 (6Nm/MIT_kd=0.45/TD=50)",
+      "name": "高刚性验证 (5Nm/kp=0.80/ki=0.8/kd=0.35)",
       "color": "warning",
-      "values": { "pos_kp": 14.0, "vel_kp": 0.9, "vel_ki": 0.2, "mit_kd": 0.45, "td_r": 50.0, "torque_max": 6.0 }
+      "values": { "pos_kp": 14.0, "vel_kp": 0.80, "vel_ki": 0.8, "mit_kd": 0.35, "td_r": 50.0, "torque_max": 5.0 }
     }
   ],
   "debugButtons": [

@@ -1,9 +1,9 @@
 /**
  * @file bringup_yaw_demo.c
- * @brief 单独 FDCAN2 Yaw 轴调试固件（默认安全失能 + 串级 PID + Han TD + DM4310 MIT kd 阻尼）
+ * @brief 单独 FDCAN2 Yaw 轴调试固件（已装滑环无限位 + DT7 右摇杆控速 + 默认安全失能 + 串级 PID + Han TD + DM4310 MIT kd 阻尼）
  * @note
- * - 硬件：FDCAN2（Yaw DM4310 MIT，tx=0x01 / rx=0x11 / 默认 dir=+1），UART7（seria 115200 bps / 100 Hz）。
- * - 安全：上电默认失能（0xFD）；内置 ±90° 软限位保护（外拖长线防绕线），超限/超速/过温/故障/断线立即退失能并锁存 TRIP。
+ * - 硬件：FDCAN2（Yaw DM4310 MIT，tx=0x01 / rx=0x11 / 默认 dir=+1），UART5（DT7 DBUS 右摇杆左右 ch0 控速），UART7（seria 115200 bps / 100 Hz）。
+ * - 安全：上电默认失能（0xFD）；已装滑环不设角度软限位，保留超速/过温/故障/断线护栏并锁存 TRIP；DT7 在线时 SW2 下位强制失能、断连自动退出使能。
  * - 零位：未手动置零前以首帧角度作临时基准防跳变；在失能态对准正前方后点击 "设为正前方零位" 锁存 zero_angle。
  */
 
@@ -22,6 +22,8 @@
 #include "app_seria_link.h"
 #include "board_config.h"
 #include "bsp_fdcan.h"
+#include "bsp_uart.h"
+#include "dev_dji_dt7.h"
 #include "dev_dm_motor.h"
 #include "dev_peripheral.h"
 
@@ -29,12 +31,15 @@
 #define YAW_RX_ID 0x11U
 
 static const float kRadToDeg = 57.2957795130823208768f;
-static const float kYawMinRad = -(float)M_PI / 2.0f;
-static const float kYawMaxRad = (float)M_PI / 2.0f;
-static const float kYawTripMarginRad = 0.12f;
 static const float kYawMaxSafeOmega = 8.0f;
 static const float kYawMaxSafeTempC = 75.0f;
 static const float kYawTdH = 0.015f;
+static const int16_t kRcDeadband = 15;
+static const float kRcFullScale = 660.0f;
+static const int16_t kRcWheelThreshold = 300;
+static const float kYawDefaultRcRateRadS = 1.5f;
+static const float kYawTargetSliderMinRad = -31.42f;
+static const float kYawTargetSliderMaxRad = 31.42f;
 
 enum
 {
@@ -54,6 +59,8 @@ typedef enum
   kYawStatusZeroSet = (1U << 7),
   kYawStatusDirNeg = (1U << 8),
   kYawStatusMitKdOn = (1U << 9),
+  kYawStatusRcOnline = (1U << 10),
+  kYawStatusRcActive = (1U << 11),
 } BringupYawStatusBit;
 
 typedef enum
@@ -66,6 +73,7 @@ typedef enum
   kYawParamTdR = 0x06U,
   kYawParamTorqueMax = 0x07U,
   kYawParamStepAmpRad = 0x08U,
+  kYawParamRcYawRate = 0x09U,
 } BringupYawParamId;
 
 typedef enum
@@ -138,6 +146,10 @@ static float s_mit_kd = 0.0f;
 static float s_td_r = 40.0f;
 static float s_torque_max = 2.0f;
 static float s_step_amp_rad = 0.30f;
+static float s_rc_yaw_rate_max = 1.5f;
+static bool s_prev_dt7_online = false;
+static uint8_t s_prev_sw2 = kRcSwDown;
+static bool s_prev_wheel_clear = false;
 
 static const osThreadAttr_t s_task_attr = {
     .name = "BringupYaw",
@@ -153,6 +165,23 @@ static float SanitizeFloat(float v)
 static bool InRange(float v, float lo, float hi)
 {
   return isfinite(v) && v >= lo && v <= hi;
+}
+
+static float NormalizeStick(int16_t raw, int16_t deadband, float full_scale)
+{
+  if (full_scale <= (float)deadband)
+  {
+    return 0.0f;
+  }
+  int32_t abs_raw = (raw < 0) ? -(int32_t)raw : (int32_t)raw;
+  if (abs_raw <= (int32_t)deadband)
+  {
+    return 0.0f;
+  }
+  float mag =
+      ((float)abs_raw - (float)deadband) / (full_scale - (float)deadband);
+  float sign = (raw < 0) ? -1.0f : 1.0f;
+  return MathClamp(sign * mag, -1.0f, 1.0f);
 }
 
 static void ResetTd(float pos)
@@ -178,7 +207,7 @@ static void YawUartRxCallback(uint8_t *rx_buffer, uint16_t rx_length)
 }
 
 static void ProcessCommands(const DmMotorSnapshot *snap, bool motor_online,
-                            float axis_rad)
+                            float axis_rad, bool closed_loop_req)
 {
   SeriaRxCommand cmd;
   while (SeriaLinkPollCommand(&s_link, &cmd))
@@ -188,9 +217,9 @@ static void ProcessCommands(const DmMotorSnapshot *snap, bool motor_online,
       switch (cmd.param_id)
       {
       case kYawParamTargetRad:
-        if (InRange(cmd.value, -1.50f, 1.50f))
+        if (InRange(cmd.value, kYawTargetSliderMinRad, kYawTargetSliderMaxRad))
         {
-          s_target_rad = MathClamp(cmd.value, kYawMinRad, kYawMaxRad);
+          s_target_rad = cmd.value;
         }
         break;
       case kYawParamPosKp:
@@ -241,6 +270,12 @@ static void ProcessCommands(const DmMotorSnapshot *snap, bool motor_online,
           s_step_amp_rad = cmd.value;
         }
         break;
+      case kYawParamRcYawRate:
+        if (InRange(cmd.value, 0.2f, 4.0f))
+        {
+          s_rc_yaw_rate_max = cmd.value;
+        }
+        break;
       default:
         break;
       }
@@ -270,7 +305,7 @@ static void ProcessCommands(const DmMotorSnapshot *snap, bool motor_online,
             !DmMotorErrorIsFault(snap->error_code))
         {
           s_enable_to_zero = false;
-          s_target_rad = MathClamp(axis_rad, kYawMinRad, kYawMaxRad);
+          s_target_rad = axis_rad;
           s_enable_req = true;
         }
         break;
@@ -279,12 +314,12 @@ static void ProcessCommands(const DmMotorSnapshot *snap, bool motor_online,
             !DmMotorErrorIsFault(snap->error_code))
         {
           s_enable_to_zero = true;
-          s_target_rad = 0.0f;
+          s_target_rad = axis_rad - MathWrapPi(axis_rad);
           s_enable_req = true;
         }
         break;
       case kYawActionSetZeroHere:
-        if (!s_enable_req && motor_online && snap->angle_initialized)
+        if (!closed_loop_req && motor_online && snap->angle_initialized)
         {
           s_zero_angle = snap->angle;
           s_zero_inited = true;
@@ -294,15 +329,14 @@ static void ProcessCommands(const DmMotorSnapshot *snap, bool motor_online,
         }
         break;
       case kYawActionStepTest:
-        if (s_enable_req && !s_estop && !s_safety_tripped)
+        if (closed_loop_req && !s_estop && !s_safety_tripped)
         {
-          float next = (float)s_step_sign * s_step_amp_rad;
-          s_target_rad = MathClamp(next, -1.50f, 1.50f);
+          s_target_rad += (float)s_step_sign * s_step_amp_rad;
           s_step_sign = (int8_t)(-s_step_sign);
         }
         break;
       case kYawActionFlipDir:
-        if (!s_enable_req)
+        if (!closed_loop_req)
         {
           s_motor_dir = (int8_t)(-s_motor_dir);
           DmMotorSetDirection(&s_motor, s_motor_dir);
@@ -329,6 +363,10 @@ static void BringupYawTask(void *argument)
   (void)SeriaLinkInit(&s_link, &huart7, kSeriaDefaultBaudrate,
                       YawUartRxCallback);
 
+  Dt7Init();
+  UartInit(&huart5, Dt7RxCallback);
+  (void)PeripheralManagerRegister(&g_dt7_object.guard, false);
+
   DmMotorInit(&s_motor, kDmMotorTypeJ4310, kDmMotorModeMit, YAW_TX_ID,
               YAW_RX_ID);
   DmMotorSetDirection(&s_motor, s_motor_dir);
@@ -336,6 +374,7 @@ static void BringupYawTask(void *argument)
 
   DmMotorServiceConfigInit(&s_svc_cfg);
   DmMotorServiceReset(&s_tracker);
+  s_rc_yaw_rate_max = kYawDefaultRcRateRadS;
 
   PidConfig pos_cfg = {
       .kp = 10.0f,
@@ -396,26 +435,73 @@ static void BringupYawTask(void *argument)
     float omega = motor_online ? snap.omega : 0.0f;
     float max_temp = fmaxf(snap.temperature_mos, snap.temperature_rotor);
 
-    ProcessCommands(&snap, motor_online, axis_rad);
+    Dt7Snapshot rc = {0};
+    bool has_rc = Dt7GetSnapshot(&rc);
+    bool dt7_online = has_rc &&
+                      ((rc.guard_state == kPeripheralStateDisabled) ||
+                       (rc.guard_state == kPeripheralStateEnabled));
 
-    // 仅在使能请求生效时执行越界/超速/过温/故障/断线护栏
-    if (s_enable_req)
+    if (s_prev_dt7_online && !dt7_online)
     {
-      bool over_limit =
-          !motor_online || !snap.angle_initialized ||
-          (axis_rad < (kYawMinRad - kYawTripMarginRad)) ||
-          (axis_rad > (kYawMaxRad + kYawTripMarginRad));
+      s_enable_req = false;
+      s_enable_to_zero = false;
+    }
+
+    bool wheel_clear_active = dt7_online && SwitchIsDown(rc.rocker.sw2) &&
+                              SwitchIsDown(rc.rocker.sw1) &&
+                              (rc.rocker.wheel < -kRcWheelThreshold);
+    if (wheel_clear_active && !s_prev_wheel_clear)
+    {
+      s_estop = false;
+      s_safety_tripped = false;
+      s_enable_req = false;
+      s_enable_to_zero = false;
+      s_clear_err_req = true;
+    }
+    s_prev_wheel_clear = wheel_clear_active;
+
+    bool rc_active = false;
+    if (dt7_online)
+    {
+      if (SwitchIsDown(rc.rocker.sw2))
+      {
+        s_enable_req = false;
+        s_enable_to_zero = false;
+        rc_active = false;
+      }
+      else
+      {
+        if (s_prev_sw2 == kRcSwDown)
+        {
+          s_enable_to_zero = false;
+        }
+        rc_active = !s_estop && !s_safety_tripped;
+      }
+    }
+    s_prev_dt7_online = dt7_online;
+    s_prev_sw2 = dt7_online ? rc.rocker.sw2 : kRcSwDown;
+
+    bool enable_req = rc_active || s_enable_req;
+    ProcessCommands(&snap, motor_online, axis_rad, enable_req);
+    enable_req = (rc_active && !s_estop && !s_safety_tripped) || s_enable_req;
+
+    // 仅在使能请求生效时执行超速/过温/故障/断线护栏（已装滑环不设角度软限位）
+    if (enable_req)
+    {
+      bool motor_lost = !motor_online || !snap.angle_initialized;
       bool over_speed = (fabsf(omega) > kYawMaxSafeOmega);
       bool over_temp = (max_temp >= kYawMaxSafeTempC);
-      if (over_limit || over_speed || over_temp || motor_fault || s_estop)
+      if (motor_lost || over_speed || over_temp || motor_fault || s_estop)
       {
         s_safety_tripped = true;
         s_enable_req = false;
         s_enable_to_zero = false;
+        rc_active = false;
+        enable_req = false;
       }
     }
 
-    bool active = s_enable_req && motor_online && !s_estop &&
+    bool active = enable_req && motor_online && !s_estop &&
                   !s_safety_tripped && !motor_fault;
     float torque_cmd = 0.0f;
     float td_ref_rad = s_target_rad;
@@ -424,24 +510,31 @@ static void BringupYawTask(void *argument)
 
     if (active && snap.guard_state == kPeripheralStateEnabled)
     {
+      float dt = (float)kControlPeriodMs * 0.001f;
       if (!s_was_closed_loop)
       {
         PidReset(&s_pos_pid);
         PidReset(&s_vel_pid);
-        s_target_rad = s_enable_to_zero
-                           ? 0.0f
-                           : MathClamp(axis_rad, kYawMinRad, kYawMaxRad);
+        s_target_rad =
+            s_enable_to_zero ? (axis_rad - MathWrapPi(axis_rad)) : axis_rad;
         ResetTd(axis_rad);
         s_was_closed_loop = true;
       }
 
-      float dt = (float)kControlPeriodMs * 0.001f;
-      s_target_rad = MathClamp(s_target_rad, kYawMinRad, kYawMaxRad);
+      if (rc_active)
+      {
+        float nyaw = -NormalizeStick(rc.rocker.ch0, kRcDeadband, kRcFullScale);
+        if (nyaw != 0.0f)
+        {
+          s_target_rad += nyaw * s_rc_yaw_rate_max * dt;
+        }
+      }
+
       s_yaw_td.r = s_td_r;
       TdNlUpdate(&s_yaw_td, s_target_rad, dt);
-      td_ref_rad = MathClamp(s_yaw_td.x1, kYawMinRad, kYawMaxRad);
+      td_ref_rad = s_yaw_td.x1;
 
-      float vel_ff = (td_ref_rad == s_yaw_td.x1) ? (0.9f * s_yaw_td.x2) : 0.0f;
+      float vel_ff = 0.9f * s_yaw_td.x2;
       float vel_ref =
           MathClamp(PidCalculate(&s_pos_pid, td_ref_rad, axis_rad) + vel_ff,
                     -12.0f, 12.0f);
@@ -524,6 +617,14 @@ static void BringupYawTask(void *argument)
       {
         status |= (uint16_t)kYawStatusMitKdOn;
       }
+      if (dt7_online)
+      {
+        status |= (uint16_t)kYawStatusRcOnline;
+      }
+      if (rc_active && active && snap.guard_state == kPeripheralStateEnabled)
+      {
+        status |= (uint16_t)kYawStatusRcActive;
+      }
 
       BringupYawTelemetryFrame frame;
       memset(&frame, 0, sizeof(frame));
@@ -558,6 +659,7 @@ void board_init(void)
   board_core_init();
   board_gpio_init();
   board_init_fdcan2();
+  board_init_uart5();
   board_init_uart7();
 }
 

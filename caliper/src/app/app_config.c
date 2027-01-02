@@ -54,11 +54,11 @@ const AppChassisConfig g_app_chassis_config = {
     .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
 };
 
-// 云台相对零位限位（外拖长线防绕线：Yaw ±90°，使能 Yaw 前必须先标定 gimbal_yaw.zero_angle 为正前方；
+// 云台相对零位限位（已装滑环：Yaw 不设软件限位，yaw_min == yaw_max == 0.0f；
 // Pitch 已按实测水平零位 zero_angle=2.8410f 校准，下盖板未装临时下限 -17.16°，装好复测后再放宽至约 -0.65f）
 const AppGimbalConfig g_app_gimbal_config = {
-    .yaw_min = -(float)M_PI / 2.0f, // 外拖长线保护：-90°（共 180° 行程，同时禁止小陀螺）
-    .yaw_max = (float)M_PI / 2.0f,  // 外拖长线保护：+90°
+    .yaw_min = 0.0f, // 已装滑环，Yaw 无限位
+    .yaw_max = 0.0f, // 已装滑环，Yaw 无限位
     .pitch_min = -0.27f, // 当前实测下限 -0.2994 rad (-17.16°) 内缩 ~0.029 rad 安全余量
     .pitch_max = 1.13f,  // 当前实测上限 +1.1647 rad (+66.73°) 内缩 ~0.035 rad 安全余量
 };
@@ -72,8 +72,8 @@ const AppShootConfig g_app_shoot_config = {
 
 // 整车 9 台电机 FDCAN 映射与安装方向（TBD：实车上电确认方向与零位偏置）
 // - FDCAN1（底盘侧）：4×底盘 M3508（0x200 组发，0x201~0x204 反馈）+ 拨弹盘 DM4310（0x003/0x13）
-// - FDCAN2（塔台下侧）：Yaw DM4310（0x001/0x11，待标定正前方 zero_angle，启用 ±90° 软限位）
-// - FDCAN3（外部长线绕至云台上部，不走滑环）：Pitch DM4310（0x002/0x12）+ 2×摩擦轮无减速箱 M3508（0x200/0x201~0x202）
+// - FDCAN2（塔台下侧）：Yaw DM4310（0x001/0x11，已装滑环无限位，待标定正前方 zero_angle）
+// - FDCAN3（经滑环至云台上部）：Pitch DM4310（0x002/0x12）+ 2×摩擦轮无减速箱 M3508（0x200/0x201~0x202）
 const AppRobotMotorMap g_app_motor_map = {
     .chassis =
         {
@@ -424,7 +424,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
         {
             .stick_deadband = 15,
             .stick_full_scale = 660.0f,
-            .rc_yaw_rate_max = 3.5f,
+            .rc_yaw_rate_max = 1.5f,
             .rc_pitch_rate_max = 2.0f,
             .mouse_yaw_sens = 0.0025f,
             .mouse_pitch_sens = 0.0020f,
@@ -436,7 +436,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .burst_hold_ms = 250U,
             .wheel_spin_threshold = 300,
             .enable_keymouse = false, // 考核仅用 DT7；SW2 上位作为云台底盘分离模式
-            .enable_spin = false,     // 外拖长线禁用小陀螺（同时受 Yaw 软限位强制拦截）
+            .enable_spin = false,     // 控制板未固连/无 IMU 补偿期间暂禁小陀螺
         },
     .imu =
         {

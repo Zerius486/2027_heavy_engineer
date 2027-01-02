@@ -201,6 +201,7 @@ elseif(CALIPER_APP_MODE STREQUAL "BRINGUP_YAW_DEMO")
         "caliper/src/bsp/bsp_fdcan.c"
         "caliper/src/bsp/bsp_stream.c"
         "caliper/src/bsp/bsp_uart.c"
+        "caliper/src/device/dev_dji_dt7.c"
         "caliper/src/device/dev_dm_motor.c"
         "caliper/src/device/dev_peripheral.c"
         "caliper/src/algorithm/alg_conversion.c"

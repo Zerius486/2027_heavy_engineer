@@ -1,6 +1,6 @@
 # 2027 重装工程机器人电控固件 (`2027_heavy_engineer`)
 
-基于 `caliper` 架构的 **零 CubeMX 依赖** STM32H723VG 单板电控固件。当前完整形态考核阶段采用**单控板（暂未固连底盘）、云台上部外拖长线（不走滑环，Yaw `±90°` 限位防绕线）、纯 DT7 遥控、无超级电容（无裁判系统时兜底功率放宽至 `400 W`）**配置。
+基于 `caliper` 架构的 **零 CubeMX 依赖** STM32H723VG 单板电控固件。当前完整形态考核阶段采用**单控板（暂未固连底盘）、已装滑环（Yaw 无限位）、纯 DT7 遥控、无超级电容（无裁判系统时兜底功率放宽至 `400 W`）**配置。
 
 ---
 
@@ -10,10 +10,10 @@
 
 | 子系统 | 总线 / 外设 | 状态 | 说明 |
 | --- | :---: | :---: | --- |
-| **云台上部（Pitch + 双摩擦轮）** | `FDCAN3`（外拖长线） | **✅ 已完成** | Pitch 零位/软限位/串级 PID/前馈及双摩擦轮映射与 LADRC 均已在台架验证定版 |
+| **云台上部（Pitch + 双摩擦轮）** | `FDCAN3`（经滑环） | **✅ 已完成** | Pitch 零位/软限位/串级 PID/前馈及双摩擦轮映射与 LADRC 均已在台架验证定版 |
 | **底盘 + 拨弹盘（4× M3508 + DM4310）** | `FDCAN1` | **✅ 已验证** | `lx=0.200 m / ly=0.249 m / r=0.076215 m`、正俯视 O 型麦轮、7 槽拨弹盘（`360/7 °`）、`b0=300`（整车初值） |
 | **遥控器 / 调试串口** | `UART5` / `UART7` | **✅ 已验证** | DT7 DBUS（`100 kbps 9B E2`）；`UART7` `115200` 经 Horco CMSIS-DAP v2 `COM8` 与 SWD 并发无丢包 |
-| 云台塔台下侧（Yaw） | `FDCAN2` | 🚧 待标定 | 1× DM4310 MIT 模式，待标定正前方 `zero_angle` 后启用 `±90°` 软限位闭环 |
+| 云台塔台下侧（Yaw） | `FDCAN2` | 🚧 联调中 | 1× DM4310 MIT 模式，已装滑环无限位；`bringup_yaw` 支持 DT7 右摇杆 `ch0` 控速（默认 `1.5 rad/s`） |
 | 板载 IMU（BMI088） | `SPI2` + `TIM3_CH4` 恒温 | ⏸️ 考核禁用补偿 | 控制板暂未固连，`use_imu_yaw_comp` / `use_imu_pitch_gravity_comp` 已关闭 |
 | 视觉自瞄 / 键鼠 / 小陀螺 / 裁判 | `USART10` / `USART1` | ⏸️ 考核关闭 | 纯 DT7 控制；`SW2` 下位急停、中位云台跟随（虚拟世界系解耦）、上位分离；禁用小陀螺 |
 
@@ -26,14 +26,14 @@
 | **Pitch** (`gimbal_pitch`) | `FDCAN3` | DM4310（MIT, 1:1） | `0x02` | `0x12` | `-1.0` | **✅** `zero_angle = 2.8410f`；临时软限位 `-0.27..+1.13 rad` |
 | **左摩擦轮** (`kAppFrictionLeft`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x202` | `+1.0` | **✅** 实测物理左轮（C620 ID 2），向前出弹为正 |
 | **右摩擦轮** (`kAppFrictionRight`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x201` | `-1.0` | **✅** 实测物理右轮（C620 ID 1），向前出弹为正 |
-| **Yaw** (`gimbal_yaw`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x01` | `0x11` | `+1.0` | TBD 正前方零位；`±90°` 软限位防外拖绕线；`1:MIT` / `1M` / `PMAX=12.5, VMAX=30, TMAX=10` |
+| **Yaw** (`gimbal_yaw`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x01` | `0x11` | `+1.0` | 已装滑环无限位；TBD 正前方零位；`1:MIT` / `1M` / `PMAX=12.5, VMAX=30, TMAX=10` |
 | **拨弹盘** (`shoot_dial`) | `FDCAN1` | DM4310（MIT, 1:1） | `0x03` | `0x13` | `+1.0` | **✅** 7 槽拨弹盘（单发 `360/7 °`）；与底盘共用 `FDCAN1` |
 | **底盘 LF / LB / RB / RF** | `FDCAN1` | M3508（19:1 减速箱） | `0x200` | `0x201..0x204` | `+1 / +1 / -1 / -1` | **✅** 实测 `lx=0.200 m, ly=0.249 m, r=0.076215 m`，正俯视 O 型麦轮 |
 
 ### 完整形态考核精简配置（`app_config.c`）
 
-- **纯 DT7 操控**：`enable_keymouse = false`、`enable_spin = false`；`SW2` 下位急停、中位云台跟随（无 IMU 时通过扣除 `chassis_omega_cmd * dt` 实现虚拟世界系解耦，松杆自动回正停稳）、上位云台底盘分离。
-- **外拖长线 `±90°` 保护**：`yaw_min = -π/2`、`yaw_max = +π/2`（共 `180°`），并在 `use_imu` / `!use_imu` 与 `seria` 阶跃调试下同时强制限幅，且存在 Yaw 软限位时强制禁止小陀螺（**上电使能前必须先标定 Yaw 正前方 `zero_angle`**）。
+- **纯 DT7 操控**：`enable_keymouse = false`、`enable_spin = false`（控制板未固连/无 IMU 补偿期间暂禁小陀螺）；`SW2` 下位急停、中位云台跟随（无 IMU 时通过扣除 `chassis_omega_cmd * dt` 实现虚拟世界系解耦，松杆自动回正停稳）、上位云台底盘分离；右摇杆左右最大角速度 `rc_yaw_rate_max = 1.5f` rad/s。
+- **滑环无限位**：`yaw_min = 0.0f`、`yaw_max = 0.0f`（已装滑环，Yaw 支持连续多圈转动；`bringup_yaw` 同步支持多圈滑环与相对阶跃/就近回零）。
 - **控制律与传感器裁剪**：`use_ladrc_vel_loop = false`（启用台架已验证的串级 PID）、`use_imu_yaw_comp = false`、`use_imu_pitch_gravity_comp = false`、`vision.enabled = false`（跳过 `USART10` 初始化与 500 Hz 上行）、无裁判系统兜底功率上限 `fallback_power_limit = 400.0f` W。
 
 ### 云台（`FDCAN3`）已定版参数
@@ -79,7 +79,7 @@
 │   ├── bringup_friction/            # 无遥控双摩擦轮 1 阶 LADRC 调参 Demo
 │   ├── bringup_chassis/             # 底盘 4×M3508 + DT7 + 拨弹盘 DM4310（FDCAN1）联调 Demo
 │   ├── bringup_selftest/            # 零力矩全车 9 电机/3 路 CAN/DT7/IMU/裁判自检固件
-│   └── bringup_yaw/                 # 单独 FDCAN2 Yaw 轴调试固件（默认失能 + MIT kd + TD）
+│   └── bringup_yaw/                 # 单独 FDCAN2 Yaw 轴调试固件（滑环无限位 + DT7 右摇杆控速 + 默认失能 + MIT kd + TD）
 ├── scripts/
 │   └── wiring_self_check.py         # 双模式（110B selftest / 114B caliper）在线/连线自检脚本
 ├── third_party/                     # FreeRTOS 源码
