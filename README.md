@@ -79,7 +79,8 @@
 │   ├── bringup_friction/            # 无遥控双摩擦轮 1 阶 LADRC 调参 Demo
 │   ├── bringup_chassis/             # 底盘 4×M3508 + DT7 + 拨弹盘 DM4310（FDCAN1）联调 Demo
 │   ├── bringup_selftest/            # 零力矩全车 9 电机/3 路 CAN/DT7/IMU/裁判自检固件
-│   └── bringup_yaw/                 # 单独 FDCAN2 Yaw 轴调试固件（滑环无限位 + DT7 右摇杆控速 + 默认失能 + MIT kd + TD）
+│   ├── bringup_yaw/                 # 单独 FDCAN2 Yaw 轴调试固件（滑环无限位 + DT7 右摇杆控速 + 默认失能 + MIT kd + TD）
+│   └── bringup_upper/               # 单独 FDCAN3 云台上部联调固件（Pitch + 双摩擦轮 + DT7/seria）
 ├── scripts/
 │   └── wiring_self_check.py         # 双模式（110B selftest / 114B caliper）在线/连线自检脚本
 ├── third_party/                     # FreeRTOS 源码
@@ -124,6 +125,7 @@ cmake --preset BringupFrictionDemo && cmake --build --preset BringupFrictionDemo
 cmake --preset BringupChassisDemo && cmake --build --preset BringupChassisDemo
 cmake --preset BringupSelftestDemo && cmake --build --preset BringupSelftestDemo
 cmake --preset BringupYawDemo && cmake --build --preset BringupYawDemo
+cmake --preset BringupUpperDemo && cmake --build --preset BringupUpperDemo
 ```
 
 ### 4. 运行主机 C11 白盒测试与在线自检脚本
@@ -152,6 +154,7 @@ python3 scripts/wiring_self_check.py --seria-url http://127.0.0.1:17420
   - [底盘/DT7/拨弹盘联调 (`docs/seria_bringup_chassis.seria.json`)](docs/seria_bringup_chassis.seria.json)
   - [零力矩全车连线自检 (`docs/seria_bringup_selftest.seria.json`)](docs/seria_bringup_selftest.seria.json)
   - [Yaw 单轴调试 (`docs/seria_bringup_yaw.seria.json`)](docs/seria_bringup_yaw.seria.json)
+  - [云台上部 Pitch+摩擦轮联调 (`docs/seria_bringup_upper.seria.json`)](docs/seria_bringup_upper.seria.json)
 
 ## 开源协议
 
