@@ -50,8 +50,8 @@ const AppChassisConfig g_app_chassis_config = {
     .type = kMecanumWheel,
     .params = {0.200f, 0.249f}, // lx=400/2 mm, ly=498/2 mm (m)
     .wheel_radius = 0.076215f,  // 麦轮半径 152.43/2 mm (m)
-    .max_speed = 3.0f,        // 最大平移线速度 (m/s)
-    .max_omega = 6.0f,        // 最大旋转角速度 (rad/s)
+    .max_speed = 1.5f,        // 首次整车联调保守平移线速度上限 (m/s)
+    .max_omega = 3.0f,        // 首次整车联调保守旋转角速度上限 (rad/s)
 };
 
 // 云台相对零位限位（已装滑环：Yaw 不设软件限位，yaw_min == yaw_max == 0.0f；
@@ -234,15 +234,15 @@ const AppRobotTuningConfig g_app_tuning_config = {
                 },
             .yaw_vel_pid =
                 {
-                    .kp = 0.12f, // 裸电机安全初调值，消除高频自激抖动
-                    .ki = 0.3f,  // 同步压小内环积分，避免裸机过冲
+                    .kp = 0.55f, // 滑环带载实测推荐初值（抑制静摩擦爬行与过冲）
+                    .ki = 0.8f,  // 提高积分响应以越过 ~0.40 Nm 静摩擦死区
                     .kd = 0.0f,
                     .sampling_time = 0.001f,
                     .inv_dt = 1000.0f,
                     .is_derivativeonfeedback_enabled = true,
                     .is_antiwindup_enabled = true,
-                    .output_max = 2.0f,   // 裸电机限幅 2 Nm
-                    .integral_max = 1.0f, // 同步收窄积分限幅
+                    .output_max = 3.5f,   // 滑环带载推荐限幅 3.5 Nm
+                    .integral_max = 1.5f, // 同步收窄积分限幅
                 },
             .use_ladrc_vel_loop = false, // 使用普通串级 PID（避免大惯量 LADRC b0=25 推裸电机抖动）
             .yaw_vel_ladrc =
@@ -264,9 +264,10 @@ const AppRobotTuningConfig g_app_tuning_config = {
                     .output_ff_limit = 3.0f,
                     .lpf_cutoff_hz = 50.0f,
                 },
-            .yaw_td_r = 150.0f,
+            .yaw_td_r = 40.0f,
             .yaw_td_h = 0.015f,
-            .yaw_torque_max = 2.0f, // 裸电机安全限幅 2 Nm（与 yaw_vel_pid.output_max 一致）
+            .yaw_torque_max = 3.5f, // 滑环带载推荐力矩限幅 3.5 Nm（与 yaw_vel_pid.output_max 一致）
+            .yaw_mit_kd = 0.20f,    // DM4310 本地 20 kHz 阻尼 kd，主动抑制过冲
             .use_imu_yaw_comp = false, // 控制板非固连阶段禁用底盘 IMU Yaw 补偿，纯编码器控制防漂移
             .yaw_powered_by_chassis = true,
             // 基于实测 DM4310 参数（R=0.622411 Ω, λ=0.00439826 Wb, Pn=14, N=10, b=1.94087e-4）换算：
@@ -425,7 +426,7 @@ const AppRobotTuningConfig g_app_tuning_config = {
             .stick_deadband = 15,
             .stick_full_scale = 660.0f,
             .rc_yaw_rate_max = 1.5f,
-            .rc_pitch_rate_max = 2.0f,
+            .rc_pitch_rate_max = 1.2f,
             .mouse_yaw_sens = 0.0025f,
             .mouse_pitch_sens = 0.0020f,
             .mouse_pitch_dir = -1.0f,

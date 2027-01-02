@@ -2496,6 +2496,62 @@ static void TestFrictionCoastOnlyNoActiveBrakingAndOnlineGate(void)
   assert(g_test_robot.friction_motors[kAppFrictionRight].state.is_enabled);
 }
 
+static void TestYawMitKdAndDisabledHardwareZero(void)
+{
+  SetupRobot();
+  g_test_robot.tuning.gimbal.use_ladrc_vel_loop = false;
+  g_test_robot.tuning.gimbal.yaw_mit_kd = 0.20f;
+  g_test_robot.tuning.gimbal.yaw_vel_pid.kp = 0.55f;
+  g_test_robot.tuning.gimbal.yaw_vel_pid.ki = 0.8f;
+  g_test_robot.tuning.gimbal.yaw_torque_max = 3.5f;
+  (void)PidSetGains(&g_test_robot.yaw_vel_pid, 0.55f, 0.8f, 0.0f);
+  g_test_robot.yaw_vel_pid.output_max = 3.5f;
+
+  HostSetTick(100U);
+  uint8_t dm_rx[8];
+  BuildDmRxFrame(0x01U, 0U, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, dm_rx);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwDown, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+
+  /* Disabled state: yaw_save_hw_zero_req emits 0xFE once */
+  g_test_robot.yaw_save_hw_zero_req = true;
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.yaw_save_hw_zero_req);
+  assert(IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandZeroOffset));
+
+  /* Transition through 0xFC Enable -> err=1 Enabled before checking MIT frame */
+  HostAdvanceTick(10U);
+  BuildDmRxFrame(0x01U, 0U, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, dm_rx);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandEnable));
+
+  /* Enabled state: MIT frame carries kp=0, kd>0 (~0.20), and ignores 0xFE */
+  HostAdvanceTick(5U);
+  BuildDmRxFrame(0x01U, 1U, 0.0f, 0.0f, 0.0f, dm_rx);
+  RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, dm_rx);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  g_test_robot.yaw_save_hw_zero_req = true;
+  RobotCtrlStepGimbal(&g_test_robot, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.yaw_save_hw_zero_req);
+  assert(!IsDmSpecialCmd(s_can_log.dm_yaw.data, kDmMotorCommandZeroOffset));
+  uint16_t kp_u =
+      (uint16_t)(((uint16_t)(s_can_log.dm_yaw.data[3] & 0x0FU) << 8) |
+                 s_can_log.dm_yaw.data[4]);
+  uint16_t kd_u = (uint16_t)(((uint16_t)s_can_log.dm_yaw.data[5] << 4) |
+                             (s_can_log.dm_yaw.data[6] >> 4));
+  float kd_decoded = (float)kd_u * kDmMotorKdMax / 4095.0f;
+  assert(kp_u == 0U);
+  assert(NearF(kd_decoded, 0.20f, 0.005f));
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -2523,5 +2579,6 @@ int main(void)
   TestEncoderOnlyFollowDecouplingNoRunaway();
   TestDt7OnlyNoKeyMouseMode();
   TestFrictionCoastOnlyNoActiveBrakingAndOnlineGate();
+  TestYawMitKdAndDisabledHardwareZero();
   return 0;
 }

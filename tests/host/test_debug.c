@@ -507,6 +507,38 @@ static void TestRxResyncTuningRangeChecksAndActions(void)
   assert(DebugProtocolProcessRx(&g_robot) == 1U);
   assert(NearF(g_robot.pitch_ff.config.ka_acc, 0.035f, 1e-5f));
   assert(NearF(g_robot.tuning.gimbal.pitch_gravity_comp.com_phase_rad, 0.0f, 1e-5f));
+
+  /* 7. Yaw MIT kd param (0x1D) range check, reset & disabled-only 0xFE action (0x08) */
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamYawMitKd, 0.35f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 1U);
+  assert(NearF(g_robot.tuning.gimbal.yaw_mit_kd, 0.35f, 1e-5f));
+
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamYawMitKd, 2.5f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 0U);
+  assert(NearF(g_robot.tuning.gimbal.yaw_mit_kd, 0.35f, 1e-5f));
+
+  BuildCmdFrame(kDebugCmdAction, kDebugActionResetTuning, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 1U);
+  assert(NearF(g_robot.tuning.gimbal.yaw_mit_kd, 0.0f, 1e-5f));
+
+  g_robot.yaw_active = true;
+  g_robot.yaw_motor.guard.state = kPeripheralStateEnabled;
+  BuildCmdFrame(kDebugCmdAction, kDebugActionSaveYawHwZero, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 0U);
+  assert(!g_robot.yaw_save_hw_zero_req);
+
+  g_robot.yaw_active = false;
+  g_robot.yaw_motor.guard.state = kPeripheralStateDisabled;
+  g_robot.yaw_target = 0.75f;
+  BuildCmdFrame(kDebugCmdAction, kDebugActionSaveYawHwZero, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 1U);
+  assert(g_robot.yaw_save_hw_zero_req);
+  assert(NearF(g_robot.yaw_target, 0.0f, 1e-6f));
 }
 
 int main(void)

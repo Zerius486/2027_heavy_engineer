@@ -272,7 +272,7 @@
     {
       "id": "yaw_vel_kp",
       "name": "Yaw Vel Kp",
-      "val": 0.6,
+      "val": 0.55,
       "min": 0.0,
       "max": 10.0,
       "step": 0.05,
@@ -286,7 +286,7 @@
     {
       "id": "yaw_vel_ki",
       "name": "Yaw Vel Ki",
-      "val": 2.0,
+      "val": 0.8,
       "min": 0.0,
       "max": 30.0,
       "step": 0.1,
@@ -300,12 +300,26 @@
     {
       "id": "yaw_td_r",
       "name": "Yaw TD r",
-      "val": 150.0,
+      "val": 40.0,
       "min": 0.0,
       "max": 500.0,
       "step": 5.0,
       "digits": 1,
       "template": "AA 55 01 04 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "yaw_mit_kd",
+      "name": "Yaw MIT Kd",
+      "val": 0.2,
+      "min": 0.0,
+      "max": 2.0,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 1D {{val:f32_le}}",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",
@@ -595,52 +609,52 @@
   "parameterPresets": [
     {
       "id": "preset_gimbal_safe",
-      "name": "云台保守初值",
+      "name": "云台保守 PID (kp=0.25/kd=0.10)",
       "color": "default",
       "autoSplitSegment": "gimbal_safe",
       "values": {
         "yaw_pos_kp": 10.0,
-        "yaw_vel_omega_0": 50.0,
-        "yaw_vel_omega_c": 12.0,
-        "yaw_vel_b0": 28.0,
-        "pitch_pos_kp": 10.0,
-        "pitch_vel_omega_0": 50.0,
-        "pitch_vel_omega_c": 12.0,
-        "pitch_vel_b0": 28.0
+        "yaw_vel_kp": 0.25,
+        "yaw_vel_ki": 0.4,
+        "yaw_mit_kd": 0.1,
+        "yaw_td_r": 40.0,
+        "pitch_pos_kp": 12.0,
+        "pitch_vel_kp": 0.8,
+        "pitch_vel_ki": 2.0
       }
     },
     {
       "id": "preset_gimbal_std",
-      "name": "云台标准 LADRC",
+      "name": "整车联调标准 PID (定版)",
       "color": "primary",
       "autoSplitSegment": "gimbal_std",
       "values": {
         "yaw_pos_kp": 12.0,
-        "yaw_vel_omega_0": 60.0,
-        "yaw_vel_omega_c": 15.0,
-        "yaw_vel_b0": 25.0,
+        "yaw_vel_kp": 0.55,
+        "yaw_vel_ki": 0.8,
+        "yaw_mit_kd": 0.2,
+        "yaw_td_r": 40.0,
         "pitch_pos_kp": 21.5,
-        "pitch_vel_omega_0": 60.0,
-        "pitch_vel_omega_c": 14.0,
-        "pitch_vel_b0": 25.0,
+        "pitch_vel_kp": 1.25,
+        "pitch_vel_ki": 2.0,
         "pitch_kg_gravity": 2.96,
         "pitch_ka_acc": 0.035
       }
     },
     {
-      "id": "preset_gimbal_fast",
-      "name": "云台激进跟踪",
+      "id": "preset_gimbal_stiff",
+      "name": "Yaw 高刚性验证 (kp=0.80/kd=0.35)",
       "color": "warning",
-      "autoSplitSegment": "gimbal_fast",
+      "autoSplitSegment": "gimbal_stiff",
       "values": {
-        "yaw_pos_kp": 16.0,
-        "yaw_vel_omega_0": 80.0,
-        "yaw_vel_omega_c": 20.0,
-        "yaw_vel_b0": 22.0,
-        "pitch_pos_kp": 18.0,
-        "pitch_vel_omega_0": 80.0,
-        "pitch_vel_omega_c": 18.0,
-        "pitch_vel_b0": 20.0
+        "yaw_pos_kp": 14.0,
+        "yaw_vel_kp": 0.8,
+        "yaw_vel_ki": 0.8,
+        "yaw_mit_kd": 0.35,
+        "yaw_td_r": 50.0,
+        "pitch_pos_kp": 21.5,
+        "pitch_vel_kp": 1.25,
+        "pitch_vel_ki": 2.0
       }
     }
   ],
@@ -731,6 +745,18 @@
       "color": "default",
       "hotkey": "alt+3",
       "payload": "AA 55 02 07 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_save_yaw_hw_zero",
+      "name": "保存 Yaw 硬件零点 (0xFE, 需失能)",
+      "group": "零位标定",
+      "kind": "trigger",
+      "color": "warning",
+      "payload": "AA 55 02 08 00 00 00 00",
       "mode": "hex",
       "lineEnding": "none",
       "checksum": "crc16_modbus",

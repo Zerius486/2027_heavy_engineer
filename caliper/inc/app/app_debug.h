@@ -91,18 +91,20 @@ typedef enum
   kDebugParamPitchVelB0 = 0x1AU,
   kDebugParamExciteAmp = 0x1BU,
   kDebugParamPitchKaAcc = 0x1CU,
+  kDebugParamYawMitKd = 0x1DU,
 } DebugParamId;
 
 // kDebugCmdAction 对应的动作 ID
 typedef enum
 {
-  kDebugActionEstop = 0x01U,       // 触发全局急停锁存
-  kDebugActionClearEstop = 0x02U,  // 解除全局急停锁存
-  kDebugActionClearFault = 0x03U,  // 广播故障自愈清错脉冲
-  kDebugActionResetTuning = 0x04U, // 恢复默认调参配置
-  kDebugActionStepYaw = 0x05U,     // 台架安全门控 Yaw 交替阶跃激励
-  kDebugActionStepPitch = 0x06U,   // 台架安全门控 Pitch 交替阶跃激励
-  kDebugActionCancelStep = 0x07U,  // 取消激励并重锚定当前角度
+  kDebugActionEstop = 0x01U,          // 触发全局急停锁存
+  kDebugActionClearEstop = 0x02U,     // 解除全局急停锁存
+  kDebugActionClearFault = 0x03U,     // 广播故障自愈清错脉冲
+  kDebugActionResetTuning = 0x04U,    // 恢复默认调参配置
+  kDebugActionStepYaw = 0x05U,        // 台架安全门控 Yaw 交替阶跃激励
+  kDebugActionStepPitch = 0x06U,      // 台架安全门控 Pitch 交替阶跃激励
+  kDebugActionCancelStep = 0x07U,     // 取消激励并重锚定当前角度
+  kDebugActionSaveYawHwZero = 0x08U,  // 失能态保存 Yaw DM4310 硬件零点 (0xFE)
 } DebugActionId;
 
 #pragma pack(push, 1)

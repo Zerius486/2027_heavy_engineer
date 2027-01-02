@@ -390,12 +390,13 @@ static bool InitGimbalAxisLadrc(LadrcObject *ladrc,
 }
 
 /**
- * @brief 统一管理单台 DM4310 电机上电探测、清错、使能与 MIT 纯力矩下发
+ * @brief 统一管理单台 DM4310 电机上电探测、清错、失能置零、使能与 MIT 力矩/本地阻尼下发
  * @return true 当前处于闭环使能且已发送有效力矩帧
  */
 static bool ServiceDmMotor(RobotSystem *sys, DmMotor *motor,
                            RobotDmTxTracker *tracker, void *can_bus,
                            bool active, bool clear_fault_req,
+                           bool save_hw_zero_req, float mit_kd,
                            float torque_cmd, uint32_t now_ms)
 {
   if (sys == NULL || motor == NULL || tracker == NULL)
@@ -443,9 +444,17 @@ static bool ServiceDmMotor(RobotSystem *sys, DmMotor *motor,
     return false;
   }
 
-  // 3. 安全失能或全局急停态：发送 0xFD 退出电机模式并保持零输出
+  // 3. 安全失能或全局急停态：按请求执行失能态 0xFE 硬件置零，否则发送 0xFD 保活
   if (!active || PeripheralManagerIsEmergencyStopped())
   {
+    if (save_hw_zero_req && state == kPeripheralStateDisabled &&
+        !tracker->was_enabled)
+    {
+      DmMotorPackZeroOffset(motor, tx_data);
+      (void)SendCanFrame(&sys->bus, can_bus, tx_id, tx_data);
+      tracker->has_enable_tx = false;
+      return false;
+    }
     if (tracker->was_enabled || PeripheralIsEnabled(&motor->guard) ||
         !tracker->has_disable_tx ||
         (uint32_t)(now_ms - tracker->last_disable_ms) >=
@@ -477,11 +486,13 @@ static bool ServiceDmMotor(RobotSystem *sys, DmMotor *motor,
     return false;
   }
 
-  // 5. 闭环使能态：以 MIT 纯力矩模式（kp=0, kd=0）发送计算力矩
+  // 5. 闭环使能态：以 MIT 力矩模式（kp=0, 可选本地 kd 阻尼）发送计算力矩
   if (state == kPeripheralStateEnabled)
   {
     motor->state.kp = 0.0f;
-    motor->state.kd = 0.0f;
+    motor->state.kd = (isfinite(mit_kd) && mit_kd > 0.0f)
+                          ? MathClamp(mit_kd, 0.0f, 5.0f)
+                          : 0.0f;
     float safe_torque = isfinite(torque_cmd) ? torque_cmd : 0.0f;
     DmMotorSetMitTarget(motor, 0.0f, 0.0f, safe_torque);
     DmMotorPackMit(motor, tx_data);
@@ -1176,6 +1187,7 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   float last_total_budget_w = 0.0f;
   float chassis_omega_cmd = 0.0f;
   uint32_t clear_seq = 0U;
+  bool yaw_save_zero_req = false;
 
   uint32_t primask = BspEnterCritical();
   input = sys->input;
@@ -1186,6 +1198,8 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
   last_total_budget_w = sys->last_power_budget_w;
   chassis_omega_cmd = sys->last_chassis_omega_cmd;
   clear_seq = sys->clear_fault_seq;
+  yaw_save_zero_req = sys->yaw_save_hw_zero_req;
+  sys->yaw_save_hw_zero_req = false;
   BspExitCritical(primask);
 
   bool clear_fault_req = (clear_seq != sys->gimbal_clear_fault_seen_seq);
@@ -1304,10 +1318,11 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
 
     (void)ServiceDmMotor(sys, &sys->yaw_motor, &sys->yaw_tx,
                          (void *)sys->motor_map.gimbal_yaw.hfdcan, false,
-                         clear_fault_req, 0.0f, now_ms);
+                         clear_fault_req, yaw_save_zero_req, gcfg->yaw_mit_kd,
+                         0.0f, now_ms);
     (void)ServiceDmMotor(sys, &sys->pitch_motor, &sys->pitch_tx,
                          (void *)sys->motor_map.gimbal_pitch.hfdcan, false,
-                         clear_fault_req, 0.0f, now_ms);
+                         clear_fault_req, false, 0.0f, 0.0f, now_ms);
     return;
   }
 
@@ -1685,10 +1700,11 @@ void RobotCtrlStepGimbal(RobotSystem *sys, float dt, uint32_t now_ms)
 
   (void)ServiceDmMotor(sys, &sys->yaw_motor, &sys->yaw_tx,
                        (void *)sys->motor_map.gimbal_yaw.hfdcan, yaw_active,
-                       clear_fault_req, yaw_torque, now_ms);
+                       clear_fault_req, yaw_save_zero_req, gcfg->yaw_mit_kd,
+                       yaw_torque, now_ms);
   (void)ServiceDmMotor(sys, &sys->pitch_motor, &sys->pitch_tx,
                        (void *)sys->motor_map.gimbal_pitch.hfdcan, pitch_active,
-                       clear_fault_req, pitch_torque, now_ms);
+                       clear_fault_req, false, 0.0f, pitch_torque, now_ms);
 }
 
 void RobotCtrlStepChassis(RobotSystem *sys, const RefereeObject *referee,
@@ -2177,7 +2193,7 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
 
     (void)ServiceDmMotor(sys, &sys->dial_motor, &sys->dial_tx,
                          (void *)sys->motor_map.shoot_dial.hfdcan, false,
-                         clear_fault_req, 0.0f, now_ms);
+                         clear_fault_req, false, 0.0f, 0.0f, now_ms);
     return;
   }
 
@@ -2428,5 +2444,5 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
 
   (void)ServiceDmMotor(sys, &sys->dial_motor, &sys->dial_tx,
                        (void *)sys->motor_map.shoot_dial.hfdcan, true,
-                       clear_fault_req, dial_torque, now_ms);
+                       clear_fault_req, false, 0.0f, dial_torque, now_ms);
 }

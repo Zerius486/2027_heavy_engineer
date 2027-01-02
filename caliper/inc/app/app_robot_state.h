@@ -224,6 +224,7 @@ typedef struct
   bool vision_controlling;
   bool yaw_active;
   bool pitch_active;
+  bool yaw_save_hw_zero_req; // 失能态下一次性发送 Yaw DM4310 0xFE 硬件零点请求
   bool yaw_target_inited;
   bool pitch_target_inited;
   bool gimbal_active;

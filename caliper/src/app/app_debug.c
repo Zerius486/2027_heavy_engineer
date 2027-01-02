@@ -563,6 +563,15 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     s_excite_amp = value;
     break;
 
+  case kDebugParamYawMitKd:
+    if (!InRange(value, 0.0f, 2.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.yaw_mit_kd = value;
+    break;
+
   default:
     ok = false;
     break;
@@ -606,6 +615,7 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     sys->tuning.gimbal.yaw_vel_ladrc = def->gimbal.yaw_vel_ladrc;
     sys->tuning.gimbal.yaw_td_r = def->gimbal.yaw_td_r;
     sys->tuning.gimbal.yaw_td_h = def->gimbal.yaw_td_h;
+    sys->tuning.gimbal.yaw_mit_kd = def->gimbal.yaw_mit_kd;
     sys->tuning.gimbal.pitch_pos_pid = def->gimbal.pitch_pos_pid;
     sys->tuning.gimbal.pitch_vel_pid = def->gimbal.pitch_vel_pid;
     sys->tuning.gimbal.pitch_vel_ladrc = def->gimbal.pitch_vel_ladrc;
@@ -788,6 +798,24 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     sys->pitch_td.fh = 0.0f;
     BspExitCritical(primask);
     return true;
+  }
+
+  case kDebugActionSaveYawHwZero:
+  {
+    uint32_t primask = BspEnterCritical();
+    bool can_zero =
+        !sys->yaw_active &&
+        (sys->yaw_motor.guard.state == kPeripheralStateDisabled);
+    if (can_zero)
+    {
+      sys->yaw_save_hw_zero_req = true;
+      sys->yaw_target = 0.0f;
+      sys->yaw_td.x1 = 0.0f;
+      sys->yaw_td.x2 = 0.0f;
+      sys->yaw_td.fh = 0.0f;
+    }
+    BspExitCritical(primask);
+    return can_zero;
   }
 
   default:

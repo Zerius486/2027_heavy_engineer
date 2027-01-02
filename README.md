@@ -13,7 +13,7 @@
 | **云台上部（Pitch + 双摩擦轮）** | `FDCAN3`（经滑环） | **✅ 已完成** | Pitch 零位/软限位/串级 PID/前馈及双摩擦轮映射与 LADRC 均已在台架验证定版 |
 | **底盘 + 拨弹盘（4× M3508 + DM4310）** | `FDCAN1` | **✅ 已验证** | `lx=0.200 m / ly=0.249 m / r=0.076215 m`、正俯视 O 型麦轮、7 槽拨弹盘（`360/7 °`）、`b0=300`（整车初值） |
 | **遥控器 / 调试串口** | `UART5` / `UART7` | **✅ 已验证** | DT7 DBUS（`100 kbps 9B E2`）；`UART7` `115200` 经 Horco CMSIS-DAP v2 `COM8` 与 SWD 并发无丢包 |
-| 云台塔台下侧（Yaw） | `FDCAN2` | 🚧 联调中 | 1× DM4310 MIT 模式，已装滑环无限位；`bringup_yaw` 支持 DT7 右摇杆 `ch0` 控速（默认 `1.5 rad/s`） |
+| 云台塔台下侧（Yaw） | `FDCAN2` | **✅ 整车集成就绪** | 1× DM4310 MIT（`vel_kp=0.55 / ki=0.8 / MIT_kd=0.20 / 3.5 Nm / td_r=40`），滑环无限位，支持失能态 `0xFE` 置零 |
 | 板载 IMU（BMI088） | `SPI2` + `TIM3_CH4` 恒温 | ⏸️ 考核禁用补偿 | 控制板暂未固连，`use_imu_yaw_comp` / `use_imu_pitch_gravity_comp` 已关闭 |
 | 视觉自瞄 / 键鼠 / 小陀螺 / 裁判 | `USART10` / `USART1` | ⏸️ 考核关闭 | 纯 DT7 控制；`SW2` 下位急停、中位云台跟随（虚拟世界系解耦）、上位分离；禁用小陀螺 |
 
@@ -26,14 +26,14 @@
 | **Pitch** (`gimbal_pitch`) | `FDCAN3` | DM4310（MIT, 1:1） | `0x02` | `0x12` | `-1.0` | **✅** 硬件 `0xFE` 水平零点（`zero_angle = 0.0f`）；临时软限位 `-0.27..+1.13 rad` |
 | **左摩擦轮** (`kAppFrictionLeft`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x202` | `+1.0` | **✅** 实测物理左轮（C620 ID 2），向前出弹为正 |
 | **右摩擦轮** (`kAppFrictionRight`) | `FDCAN3` | M3508（无减速箱 1:1） | `0x200` | `0x201` | `-1.0` | **✅** 实测物理右轮（C620 ID 1），向前出弹为正 |
-| **Yaw** (`gimbal_yaw`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x01` | `0x11` | `+1.0` | 已装滑环无限位；TBD 正前方零位；`1:MIT` / `1M` / `PMAX=12.5, VMAX=30, TMAX=10` |
+| **Yaw** (`gimbal_yaw`) | `FDCAN2` | DM4310（MIT, 1:1） | `0x01` | `0x11` | `+1.0` | **✅** 滑环无限位；串级 PID（`0.55 / 0.8 / MIT_kd=0.20 / 3.5 Nm`）+ 失能态 `0xFE` 硬件置零 |
 | **拨弹盘** (`shoot_dial`) | `FDCAN1` | DM4310（MIT, 1:1） | `0x03` | `0x13` | `+1.0` | **✅** 7 槽拨弹盘（单发 `360/7 °`）；与底盘共用 `FDCAN1` |
 | **底盘 LF / LB / RB / RF** | `FDCAN1` | M3508（19:1 减速箱） | `0x200` | `0x201..0x204` | `+1 / +1 / -1 / -1` | **✅** 实测 `lx=0.200 m, ly=0.249 m, r=0.076215 m`，正俯视 O 型麦轮 |
 
 ### 完整形态考核精简配置（`app_config.c`）
 
-- **纯 DT7 操控**：`enable_keymouse = false`、`enable_spin = false`（控制板未固连/无 IMU 补偿期间暂禁小陀螺）；`SW2` 下位急停、中位云台跟随（无 IMU 时通过扣除 `chassis_omega_cmd * dt` 实现虚拟世界系解耦，松杆自动回正停稳）、上位云台底盘分离；右摇杆左右最大角速度 `rc_yaw_rate_max = 1.5f` rad/s。
-- **滑环无限位**：`yaw_min = 0.0f`、`yaw_max = 0.0f`（已装滑环，Yaw 支持连续多圈转动；`bringup_yaw` 同步支持多圈滑环与相对阶跃/就近回零）。
+- **纯 DT7 操控与保守限速**：`enable_keymouse = false`、`enable_spin = false`（控制板未固连/无 IMU 补偿期间暂禁小陀螺）；`SW2` 下位急停、中位云台跟随（无 IMU 时通过扣除 `chassis_omega_cmd * dt` 实现虚拟世界系解耦）、上位云台底盘分离；首次联调保守上限 `max_speed = 1.5f` m/s、`max_omega = 3.0f` rad/s、`rc_yaw_rate_max = 1.5f` rad/s、`rc_pitch_rate_max = 1.2f` rad/s。
+- **滑环无限位与摩擦轮单向保护**：`yaw_min = 0.0f`、`yaw_max = 0.0f`（Yaw 连续多圈转动，支持 `seria` 失能态 `0xFE` 置零与 `MIT Local Kd` 在线调阻尼）；双摩擦轮采用单向电流限幅 `[0, limit]`、归零立即失能自由滑行并按双轮在线态动态门控（不触发全局急停）。
 - **控制律与传感器裁剪**：`use_ladrc_vel_loop = false`（启用台架已验证的串级 PID）、`use_imu_yaw_comp = false`、`use_imu_pitch_gravity_comp = false`、`vision.enabled = false`（跳过 `USART10` 初始化与 500 Hz 上行）、无裁判系统兜底功率上限 `fallback_power_limit = 400.0f` W。
 
 ### 云台（`FDCAN3`）已定版参数
