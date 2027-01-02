@@ -1,0 +1,409 @@
+{
+  "version": "1.4.0",
+  "profileName": "2027 重装 — Yaw 单轴调试 (FDCAN2 / 默认失能)",
+  "locale": "zh-CN",
+  "theme": "light",
+  "sourceKind": "serial",
+  "protocol": "custom_struct",
+  "networkEndpoint": "127.0.0.1:9000",
+  "baudRate": 115200,
+  "dataBits": 8,
+  "parity": "none",
+  "stopBits": 1,
+  "flowControl": "none",
+  "timebaseMode": "channel",
+  "sampleRateHz": 100,
+  "timestampChannel": 0,
+  "autoReconnect": true,
+  "regexPattern": "",
+  "structSchema": {
+    "headerHex": "AA 55",
+    "fields": [
+      { "name": "t_ms", "dataType": "u32", "endian": "le", "scale": 1 },
+      { "name": "status_bits", "dataType": "u16", "endian": "le", "scale": 1 },
+      { "name": "target_rad", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "axis_rad", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "axis_deg", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "omega", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "torque_cmd", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "torque_fb", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "pos_err_deg", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "raw_rad", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "zero_angle", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "dm_err_code", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "temp_max", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "mit_kd_val", "dataType": "f32", "endian": "le", "scale": 1 },
+      { "name": "rx_count", "dataType": "u32", "endian": "le", "scale": 1 }
+    ],
+    "checksum": "crc16_modbus"
+  },
+  "echoParsedLines": false,
+  "channelAliases": {
+    "0": "t_ms",
+    "1": "status_bits",
+    "2": "target_rad",
+    "3": "axis_rad",
+    "4": "axis_deg",
+    "5": "omega",
+    "6": "torque_cmd",
+    "7": "torque_fb",
+    "8": "pos_err_deg",
+    "9": "raw_rad",
+    "10": "zero_angle",
+    "11": "dm_err_code",
+    "12": "temp_max",
+    "13": "mit_kd_val",
+    "14": "rx_count"
+  },
+  "channelUnits": {
+    "0": "ms",
+    "1": "bits",
+    "2": "rad",
+    "3": "rad",
+    "4": "deg",
+    "5": "rad/s",
+    "6": "Nm",
+    "7": "Nm",
+    "8": "deg",
+    "9": "rad",
+    "10": "rad",
+    "11": "code",
+    "12": "°C",
+    "13": "Nms/r",
+    "14": "cnt"
+  },
+  "derivedChannels": [],
+  "scopeBindings": {
+    "scope_pos_trq": [2, 3, 6, 7],
+    "scope_vel_err": [5, 8]
+  },
+  "metricsRefChannel": 2,
+  "metricsActualChannel": 3,
+  "fftChannel": 5,
+  "fftWindowSize": 512,
+  "attitudeBinding": {
+    "mode": "euler_rad",
+    "ch0": 3,
+    "ch1": 0,
+    "ch2": 0,
+    "ch3": 0
+  },
+  "estopPayload": "AA 55 02 01 00 00 00 00 F3 2B",
+  "estopMode": "hex",
+  "agentBridgeConfig": {
+    "enabled": true,
+    "port": 17420,
+    "txPolicy": "disabled",
+    "maxStepRatio": 0.25,
+    "minCooldownMs": 300
+  },
+  "udpMirrorConfig": {
+    "enabled": false,
+    "targetPort": 19000,
+    "mode": "just_float"
+  },
+  "activePreset": "standard",
+  "layout": [
+    { "i": "scope_pos_trq", "x": 0, "y": 0, "w": 15, "h": 9, "minW": 8, "minH": 5 },
+    { "i": "scope_vel_err", "x": 0, "y": 9, "w": 15, "h": 6, "minW": 8, "minH": 4 },
+    { "i": "gauge_1", "x": 0, "y": 15, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+    { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 15, "minW": 6, "minH": 7 },
+    { "i": "segments", "x": 15, "y": 15, "w": 9, "h": 7, "minW": 6, "minH": 6 }
+  ],
+  "tabs": [
+    {
+      "id": "tab_bringup_yaw",
+      "title": "Yaw 单轴调试 (FDCAN2)",
+      "preset": "standard",
+      "layout": [
+        { "i": "scope_pos_trq", "x": 0, "y": 0, "w": 15, "h": 9, "minW": 8, "minH": 5 },
+        { "i": "scope_vel_err", "x": 0, "y": 9, "w": 15, "h": 6, "minW": 8, "minH": 4 },
+        { "i": "gauge_1", "x": 0, "y": 15, "w": 15, "h": 7, "minW": 6, "minH": 6 },
+        { "i": "controls", "x": 15, "y": 0, "w": 9, "h": 15, "minW": 6, "minH": 7 },
+        { "i": "segments", "x": 15, "y": 15, "w": 9, "h": 7, "minW": 6, "minH": 6 }
+      ]
+    }
+  ],
+  "activeTabId": "tab_bringup_yaw",
+  "widgets": {
+    "scope_pos_trq": {
+      "id": "scope_pos_trq",
+      "kind": "scope",
+      "title": "Yaw 位置跟踪与力矩 (target/axis/tau_cmd/tau_fb)",
+      "scopeChannels": [2, 3, 6, 7]
+    },
+    "scope_vel_err": {
+      "id": "scope_vel_err",
+      "kind": "scope",
+      "title": "Yaw 角速度与误差 (omega / err_deg)",
+      "scopeChannels": [5, 8]
+    },
+    "gauge_1": {
+      "id": "gauge_1",
+      "kind": "stat_gauge",
+      "title": "Yaw 状态、零位基准与保护标志",
+      "gaugeConfig": {
+        "cards": [
+          { "ch": 3, "digits": 4 },
+          { "ch": 4, "digits": 2 },
+          { "ch": 9, "digits": 4 },
+          { "ch": 10, "digits": 4 },
+          { "ch": 6, "warnHigh": 4.0, "dangerHigh": 5.5, "warnLow": -4.0, "dangerLow": -5.5, "digits": 3 },
+          { "ch": 11, "warnHigh": 2.0, "dangerHigh": 8.0, "digits": 0 },
+          { "ch": 12, "warnHigh": 65.0, "dangerHigh": 75.0, "digits": 1 },
+          { "ch": 13, "digits": 2 }
+        ],
+        "bitfieldEnabled": true,
+        "bitfieldCh": 1,
+        "bitLabels": [
+          "ONLINE",
+          "ENABLED",
+          "ESTOP",
+          "TRIP",
+          "DM_FLT",
+          "AT_TGT",
+          "TRQ_SAT",
+          "ZERO_SET",
+          "DIR_NEG",
+          "MIT_KD_ON"
+        ]
+      }
+    },
+    "controls": { "id": "controls", "kind": "controls" },
+    "segments": { "id": "segments", "kind": "segments", "title": "Yaw 阶跃与超调分段" },
+    "terminal": { "id": "terminal", "kind": "terminal" }
+  },
+  "customSliders": [
+    {
+      "id": "target_rad",
+      "name": "Target Yaw (rad, ±1.50)",
+      "val": 0.0,
+      "min": -1.50,
+      "max": 1.50,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 01 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "pos_kp",
+      "name": "Pos Kp",
+      "val": 10.0,
+      "min": 0.0,
+      "max": 25.0,
+      "step": 0.5,
+      "digits": 2,
+      "template": "AA 55 01 02 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "vel_kp",
+      "name": "Vel Kp",
+      "val": 0.8,
+      "min": 0.0,
+      "max": 3.0,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 03 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "vel_ki",
+      "name": "Vel Ki",
+      "val": 0.3,
+      "min": 0.0,
+      "max": 5.0,
+      "step": 0.1,
+      "digits": 2,
+      "template": "AA 55 01 04 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "mit_kd",
+      "name": "MIT Local Kd (Nms/rad)",
+      "val": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 05 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "td_r",
+      "name": "Han TD r (rad/s²)",
+      "val": 40.0,
+      "min": 5.0,
+      "max": 200.0,
+      "step": 5.0,
+      "digits": 0,
+      "template": "AA 55 01 06 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "torque_max",
+      "name": "Torque Max (Nm)",
+      "val": 3.0,
+      "min": 0.5,
+      "max": 6.0,
+      "step": 0.5,
+      "digits": 1,
+      "template": "AA 55 01 07 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    },
+    {
+      "id": "step_amp_rad",
+      "name": "Step Amp (rad)",
+      "val": 0.30,
+      "min": 0.05,
+      "max": 1.00,
+      "step": 0.05,
+      "digits": 2,
+      "template": "AA 55 01 08 {{val:f32_le}}",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "sendOnRelease": true
+    }
+  ],
+  "parameterPresets": [
+    {
+      "id": "preset_safe",
+      "name": "保守初试 (3Nm/纯PID)",
+      "color": "success",
+      "values": { "pos_kp": 10.0, "vel_kp": 0.8, "vel_ki": 0.3, "mit_kd": 0.0, "td_r": 40.0, "torque_max": 3.0 }
+    },
+    {
+      "id": "preset_damp",
+      "name": "压过冲推荐 (MIT_kd=0.35/TD=40)",
+      "color": "primary",
+      "values": { "pos_kp": 12.0, "vel_kp": 0.8, "vel_ki": 0.2, "mit_kd": 0.35, "td_r": 40.0, "torque_max": 4.5 }
+    },
+    {
+      "id": "preset_stiff",
+      "name": "高刚性验证 (6Nm/MIT_kd=0.45/TD=50)",
+      "color": "warning",
+      "values": { "pos_kp": 14.0, "vel_kp": 0.9, "vel_ki": 0.2, "mit_kd": 0.45, "td_r": 50.0, "torque_max": 6.0 }
+    }
+  ],
+  "debugButtons": [
+    {
+      "id": "cmd_estop",
+      "name": "E-STOP 急停",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "danger",
+      "payload": "AA 55 02 01 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_clear_fault",
+      "name": "解除急停/清错 (0xFB)",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 02 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_disable",
+      "name": "失能 (0xFD)",
+      "group": "安全保护",
+      "kind": "trigger",
+      "color": "warning",
+      "hotkey": "alt+0",
+      "payload": "AA 55 02 03 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_enable_hold",
+      "name": "使能保持当前位置",
+      "group": "Yaw 闭环控制",
+      "kind": "trigger",
+      "color": "success",
+      "payload": "AA 55 02 04 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_enable_zero",
+      "name": "使能并回零位 (0 rad)",
+      "group": "Yaw 闭环控制",
+      "kind": "trigger",
+      "color": "primary",
+      "payload": "AA 55 02 05 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_step_test",
+      "name": "交替阶跃 (±Step Amp)",
+      "group": "Yaw 闭环控制",
+      "kind": "trigger",
+      "color": "primary",
+      "payload": "AA 55 02 07 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_set_zero",
+      "name": "设为正前方零位 (需失能)",
+      "group": "零位与方向标定",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 06 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    },
+    {
+      "id": "cmd_flip_dir",
+      "name": "翻转电机方向 (需失能)",
+      "group": "零位与方向标定",
+      "kind": "trigger",
+      "color": "default",
+      "payload": "AA 55 02 08 00 00 00 00",
+      "mode": "hex",
+      "lineEnding": "none",
+      "checksum": "crc16_modbus",
+      "intervalMs": 0
+    }
+  ]
+}

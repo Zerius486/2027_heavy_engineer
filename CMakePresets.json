@@ -72,6 +72,14 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CALIPER_APP_MODE": "BRINGUP_SELFTEST_DEMO"
       }
+    },
+    {
+      "name": "BringupYawDemo",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CALIPER_APP_MODE": "BRINGUP_YAW_DEMO"
+      }
     }
   ],
   "buildPresets": [
@@ -106,6 +114,10 @@
     {
       "name": "BringupSelftestDemo",
       "configurePreset": "BringupSelftestDemo"
+    },
+    {
+      "name": "BringupYawDemo",
+      "configurePreset": "BringupYawDemo"
     }
   ]
 }
