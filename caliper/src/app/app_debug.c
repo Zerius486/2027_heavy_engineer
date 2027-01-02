@@ -572,6 +572,46 @@ static bool ApplySetParam(RobotSystem *sys, uint8_t param_id, float value)
     sys->tuning.gimbal.yaw_mit_kd = value;
     break;
 
+  case kDebugParamYawTorqueMax:
+    if (!InRange(value, 0.5f, 6.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.gimbal.yaw_torque_max = value;
+    sys->tuning.gimbal.yaw_vel_pid.output_max = value;
+    sys->yaw_vel_pid.output_max = value;
+    break;
+
+  case kDebugParamChassisMaxSpeed:
+    if (!InRange(value, 0.3f, 3.5f))
+    {
+      ok = false;
+      break;
+    }
+    sys->chassis_cfg.max_speed = value;
+    break;
+
+  case kDebugParamChassisMaxOmega:
+    if (!InRange(value, 0.5f, 8.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->chassis_cfg.max_omega = value;
+    break;
+
+  case kDebugParamFollowKd:
+    if (!InRange(value, 0.0f, 2.0f))
+    {
+      ok = false;
+      break;
+    }
+    sys->tuning.chassis.follow_pid.kd = value;
+    (void)PidSetGains(&sys->follow_pid, sys->follow_pid.kp, sys->follow_pid.ki,
+                      value);
+    break;
+
   default:
     ok = false;
     break;
@@ -616,6 +656,10 @@ static bool ApplyAction(RobotSystem *sys, uint8_t action_id)
     sys->tuning.gimbal.yaw_td_r = def->gimbal.yaw_td_r;
     sys->tuning.gimbal.yaw_td_h = def->gimbal.yaw_td_h;
     sys->tuning.gimbal.yaw_mit_kd = def->gimbal.yaw_mit_kd;
+    sys->tuning.gimbal.yaw_torque_max = def->gimbal.yaw_torque_max;
+    sys->yaw_vel_pid.output_max = def->gimbal.yaw_vel_pid.output_max;
+    sys->chassis_cfg.max_speed = sys->default_chassis_cfg.max_speed;
+    sys->chassis_cfg.max_omega = sys->default_chassis_cfg.max_omega;
     sys->tuning.gimbal.pitch_pos_pid = def->gimbal.pitch_pos_pid;
     sys->tuning.gimbal.pitch_vel_pid = def->gimbal.pitch_vel_pid;
     sys->tuning.gimbal.pitch_vel_ladrc = def->gimbal.pitch_vel_ladrc;

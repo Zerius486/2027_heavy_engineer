@@ -126,6 +126,7 @@ typedef struct
 {
   // 1. 静态配置与总线发送回调副本
   AppChassisConfig chassis_cfg;
+  AppChassisConfig default_chassis_cfg;
   AppGimbalConfig gimbal_cfg;
   AppShootConfig shoot_cfg;
   AppRobotMotorMap motor_map;

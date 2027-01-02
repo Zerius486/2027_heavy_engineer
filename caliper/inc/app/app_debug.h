@@ -92,6 +92,10 @@ typedef enum
   kDebugParamExciteAmp = 0x1BU,
   kDebugParamPitchKaAcc = 0x1CU,
   kDebugParamYawMitKd = 0x1DU,
+  kDebugParamYawTorqueMax = 0x1EU,
+  kDebugParamChassisMaxSpeed = 0x1FU,
+  kDebugParamChassisMaxOmega = 0x20U,
+  kDebugParamFollowKd = 0x21U,
 } DebugParamId;
 
 // kDebugCmdAction 对应的动作 ID

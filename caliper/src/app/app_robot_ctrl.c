@@ -546,6 +546,7 @@ bool RobotCtrlInit(RobotSystem *sys, const AppChassisConfig *chassis_cfg,
 
   memset(sys, 0, sizeof(*sys));
   sys->chassis_cfg = *chassis_cfg;
+  sys->default_chassis_cfg = *chassis_cfg;
   sys->gimbal_cfg = *gimbal_cfg;
   sys->shoot_cfg = *shoot_cfg;
   sys->motor_map = *motor_map;

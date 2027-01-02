@@ -539,6 +539,47 @@ static void TestRxResyncTuningRangeChecksAndActions(void)
   assert(DebugProtocolProcessRx(&g_robot) == 1U);
   assert(g_robot.yaw_save_hw_zero_req);
   assert(NearF(g_robot.yaw_target, 0.0f, 1e-6f));
+
+  /* 8. Yaw torque max (0x1E), chassis limits (0x1F/0x20), follow Kd (0x21) */
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamYawTorqueMax, 4.5f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamChassisMaxSpeed, 2.5f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamChassisMaxOmega, 5.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamFollowKd, 0.4f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 4U);
+  assert(NearF(g_robot.tuning.gimbal.yaw_torque_max, 4.5f, 1e-5f));
+  assert(NearF(g_robot.yaw_vel_pid.output_max, 4.5f, 1e-5f));
+  assert(NearF(g_robot.chassis_cfg.max_speed, 2.5f, 1e-5f));
+  assert(NearF(g_robot.chassis_cfg.max_omega, 5.0f, 1e-5f));
+  assert(NearF(g_robot.follow_pid.kd, 0.4f, 1e-5f));
+
+  /* Out-of-range checks */
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamYawTorqueMax, 9.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamChassisMaxSpeed, 5.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamChassisMaxOmega, 0.1f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  BuildCmdFrame(kDebugCmdSetParam, kDebugParamFollowKd, 3.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 0U);
+  assert(NearF(g_robot.tuning.gimbal.yaw_torque_max, 4.5f, 1e-5f));
+  assert(NearF(g_robot.chassis_cfg.max_speed, 2.5f, 1e-5f));
+  assert(NearF(g_robot.chassis_cfg.max_omega, 5.0f, 1e-5f));
+  assert(NearF(g_robot.follow_pid.kd, 0.4f, 1e-5f));
+
+  /* Reset restores all 4 parameters */
+  BuildCmdFrame(kDebugCmdAction, kDebugActionResetTuning, 0.0f, cmd);
+  DebugProtocolRxCallback(cmd, 10U);
+  assert(DebugProtocolProcessRx(&g_robot) == 1U);
+  assert(NearF(g_robot.tuning.gimbal.yaw_torque_max, 0.0f, 1e-5f));
+  assert(NearF(g_robot.yaw_vel_pid.output_max, 6.0f, 1e-5f));
+  assert(NearF(g_robot.chassis_cfg.max_speed, 3.0f, 1e-5f));
+  assert(NearF(g_robot.chassis_cfg.max_omega, 6.0f, 1e-5f));
+  assert(NearF(g_robot.follow_pid.kd, 0.0f, 1e-5f));
 }
 
 int main(void)
