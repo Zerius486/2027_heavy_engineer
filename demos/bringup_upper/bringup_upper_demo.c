@@ -54,7 +54,6 @@ static const float kFricMismatchThreshRadS = 250.0f;
 static const float kFricReadyTolRadS = 30.0f;
 static const float kFricStopCutoffRadS = 2.0f;
 static const float kFricRampRiseRateRadS2 = 600.0f;
-static const float kFricRampFallRateRadS2 = 800.0f;
 static const float kFricLowTestOmegaRadS = 150.0f;
 
 static const int16_t kRcDeadband = 15;
@@ -91,6 +90,7 @@ typedef enum
   kUpperStatusDmFault = (1U << 11),
   kUpperStatusTorqSat = (1U << 12),
   kUpperStatusCurSat = (1U << 13),
+  kUpperStatusFricAvail = (1U << 14),
 } BringupUpperStatusBit;
 
 typedef enum
@@ -180,8 +180,8 @@ static float s_pitch_target_rad = 0.0f;
 static float s_pitch_torque_max = 5.0f;
 
 static UpperFricRunMode s_fric_mode = kFricModeOff;
-static bool s_fric_stopping = false;
 static bool s_fric_tripped = false;
+static bool s_fric_rc_armed = false;
 static uint32_t s_fric_mismatch_ms = 0U;
 static float s_fric_target_omega = 650.0f;
 static float s_fric_omega_0 = 80.0f;
@@ -267,9 +267,6 @@ static void ResetPitchLoop(void)
 static void ForceStopFriction(void)
 {
   s_fric_mode = kFricModeOff;
-  s_fric_stopping = false;
-  s_fric_ramp.value = 0.0f;
-  s_fric_prev_ramp_omega = 0.0f;
   s_fric_mismatch_ms = 0U;
   DjiMotorDisable(&s_fric_left);
   DjiMotorDisable(&s_fric_right);
@@ -285,24 +282,25 @@ static bool StepSingleWheel(DjiMotor *motor, const DjiMotorSnapshot *snap,
   {
     (void)DjiMotorEnable(motor);
   }
-  DjiMotorSetLadrcFeedforward(motor, 0.0f, ref_accel, 0.0f);
+  DjiMotorSetLadrcFeedforward(motor, 0.0f, fmaxf(0.0f, ref_accel), 0.0f);
   motor->state.given_omega = target_omega;
   DjiMotorCurrentCalculateWithFeedback(motor, snap->continuous_angle,
                                        snap->omega);
   float raw_i = motor->state.given_current;
-  float clamped_i = MathClamp(raw_i, -current_max, current_max);
+  // 拼装发射机构电气隔离保护：严格禁止负电流主动刹车，仅允许正向驱动
+  float clamped_i = MathClamp(raw_i, 0.0f, current_max);
   motor->state.given_current = clamped_i;
   DjiMotorTrackOutput(motor, clamped_i);
   if (cmd_out != NULL)
   {
     *cmd_out = clamped_i;
   }
-  return (clamped_i != raw_i);
+  return (raw_i > current_max + 1e-4f);
 }
 
 static void ProcessCommands(bool pitch_online, float pitch_rel,
-                            bool pitch_closed_loop_req, bool fric_l_online,
-                            bool fric_r_online)
+                            bool pitch_closed_loop_req, bool fric_avail,
+                            float coast_omega)
 {
   SeriaRxCommand cmd;
   while (SeriaLinkPollCommand(&s_link, &cmd))
@@ -426,37 +424,32 @@ static void ProcessCommands(bool pitch_online, float pitch_rel,
         ResetPitchLoop();
         break;
       case kUpperActionFricDualLow:
-        if (!s_estop && !s_fric_tripped && fric_l_online && fric_r_online)
+        if (!s_estop && !s_fric_tripped && fric_avail)
         {
           s_fric_target_omega = kFricLowTestOmegaRadS;
-          s_fric_stopping = false;
           s_fric_mismatch_ms = 0U;
           if (s_fric_mode != kFricModeDual)
           {
-            s_fric_ramp.value = 0.0f;
-            s_fric_prev_ramp_omega = 0.0f;
+            s_fric_ramp.value = coast_omega;
+            s_fric_prev_ramp_omega = coast_omega;
           }
           s_fric_mode = kFricModeDual;
         }
         break;
       case kUpperActionFricDualTarget:
-        if (!s_estop && !s_fric_tripped && fric_l_online && fric_r_online)
+        if (!s_estop && !s_fric_tripped && fric_avail)
         {
-          s_fric_stopping = false;
           s_fric_mismatch_ms = 0U;
           if (s_fric_mode != kFricModeDual)
           {
-            s_fric_ramp.value = 0.0f;
-            s_fric_prev_ramp_omega = 0.0f;
+            s_fric_ramp.value = coast_omega;
+            s_fric_prev_ramp_omega = coast_omega;
           }
           s_fric_mode = kFricModeDual;
         }
         break;
       case kUpperActionFricSoftStop:
-        if (s_fric_mode != kFricModeOff)
-        {
-          s_fric_stopping = true;
-        }
+        ForceStopFriction();
         break;
       case kUpperActionSavePitchHwZero:
         if (!pitch_closed_loop_req && !s_pitch_was_closed_loop && pitch_online)
@@ -583,11 +576,21 @@ static void BringupUpperTask(void *argument)
 
     bool fric_l_online = PeripheralIsOnline(&s_fric_left.guard);
     bool fric_r_online = PeripheralIsOnline(&s_fric_right.guard);
+    bool fric_avail = fric_l_online && fric_r_online;
     float fric_l_omega = fric_l_online ? SanitizeFloat(fric_l_snap.omega) : 0.0f;
     float fric_r_omega = fric_r_online ? SanitizeFloat(fric_r_snap.omega) : 0.0f;
+    float coast_omega =
+        fric_avail ? fmaxf(0.0f, fminf(fric_l_omega, fric_r_omega)) : 0.0f;
     float temp_fric_max =
         fmaxf(fric_l_online ? SanitizeFloat(fric_l_snap.temperature) : 0.0f,
               fric_r_online ? SanitizeFloat(fric_r_snap.temperature) : 0.0f);
+
+    // 任一摩擦轮离线/被电气隔离时仅标记摩擦轮不可用，不触发 Pitch 急停或故障锁存
+    if (!fric_avail)
+    {
+      ForceStopFriction();
+      s_fric_rc_armed = false;
+    }
 
     Dt7Snapshot rc = {0};
     bool has_rc = Dt7GetSnapshot(&rc);
@@ -599,6 +602,7 @@ static void BringupUpperTask(void *argument)
     if (s_prev_dt7_online && !dt7_online)
     {
       s_pitch_enable_req = false;
+      s_fric_rc_armed = false;
       ResetPitchLoop();
       ForceStopFriction();
     }
@@ -613,6 +617,7 @@ static void BringupUpperTask(void *argument)
       s_pitch_tripped = false;
       s_fric_tripped = false;
       s_pitch_enable_req = false;
+      s_fric_rc_armed = false;
       ResetPitchLoop();
       ForceStopFriction();
       s_clear_err_req = true;
@@ -626,38 +631,39 @@ static void BringupUpperTask(void *argument)
       if (SwitchIsDown(rc.rocker.sw2))
       {
         s_pitch_enable_req = false;
+        s_fric_rc_armed = false;
         ResetPitchLoop();
         ForceStopFriction();
       }
       else
       {
         rc_pitch_active = !s_estop && !s_pitch_tripped;
-        if (SwitchIsMid(rc.rocker.sw1) || SwitchIsUp(rc.rocker.sw1))
+        if (SwitchIsDown(rc.rocker.sw1))
         {
-          rc_fric_active = !s_estop && !s_fric_tripped;
-          if (rc_fric_active && fric_l_online && fric_r_online)
+          ForceStopFriction();
+          if (fric_avail)
           {
-            s_fric_stopping = false;
-            if (s_fric_mode != kFricModeDual)
-            {
-              s_fric_mismatch_ms = 0U;
-              s_fric_ramp.value = 0.0f;
-              s_fric_prev_ramp_omega = 0.0f;
-              s_fric_mode = kFricModeDual;
-            }
+            s_fric_rc_armed = true;
           }
         }
-        else if (s_fric_mode != kFricModeOff)
+        else if (fric_avail && s_fric_rc_armed && !s_estop && !s_fric_tripped)
         {
-          s_fric_stopping = true;
+          rc_fric_active = true;
+          if (s_fric_mode != kFricModeDual)
+          {
+            s_fric_mismatch_ms = 0U;
+            s_fric_ramp.value = coast_omega;
+            s_fric_prev_ramp_omega = coast_omega;
+            s_fric_mode = kFricModeDual;
+          }
         }
       }
     }
     s_prev_dt7_online = dt7_online;
 
     bool pitch_req = rc_pitch_active || s_pitch_enable_req;
-    ProcessCommands(pitch_online, pitch_rel, pitch_req, fric_l_online,
-                    fric_r_online);
+    ProcessCommands(pitch_online, pitch_rel, pitch_req, fric_avail,
+                    coast_omega);
     pitch_req = (rc_pitch_active && !s_estop && !s_pitch_tripped) ||
                 s_pitch_enable_req;
 
@@ -770,15 +776,14 @@ static void BringupUpperTask(void *argument)
       }
     }
 
-    // 2. 双摩擦轮安全护栏与 1 阶 LADRC 控制
+    // 2. 双摩擦轮安全护栏与单向驱动（禁止负电流主动刹车）1 阶 LADRC 控制
     if (s_fric_mode != kFricModeOff)
     {
-      bool missing_req = !fric_l_online || !fric_r_online;
       bool over_temp = (temp_fric_max >= kFricMaxSafeTempC);
       bool over_speed = (fabsf(fric_l_omega) > kFricMaxSafeOmegaRadS) ||
                         (fabsf(fric_r_omega) > kFricMaxSafeOmegaRadS);
       bool mismatch_trip = false;
-      if (!s_fric_stopping)
+      if (s_fric_target_omega > kFricStopCutoffRadS)
       {
         if (fabsf(fric_l_omega - fric_r_omega) > kFricMismatchThreshRadS)
         {
@@ -798,7 +803,7 @@ static void BringupUpperTask(void *argument)
         s_fric_mismatch_ms = 0U;
       }
 
-      if (missing_req || over_temp || over_speed || mismatch_trip || s_estop)
+      if (over_temp || over_speed || mismatch_trip || s_estop)
       {
         if (!s_estop)
         {
@@ -818,39 +823,53 @@ static void BringupUpperTask(void *argument)
     bool fric_cur_sat = false;
     bool fric_ready = false;
 
-    if (s_fric_mode != kFricModeOff && !s_estop && !s_fric_tripped)
+    if (s_fric_mode != kFricModeOff && fric_avail && !s_estop &&
+        !s_fric_tripped)
     {
-      float goal = s_fric_stopping ? 0.0f : s_fric_target_omega;
-      fric_ref_omega = MotionRampUpdate(&s_fric_ramp, goal,
-                                        kFricRampRiseRateRadS2,
-                                        kFricRampFallRateRadS2, kDt);
-      float ref_accel = (fric_ref_omega - s_fric_prev_ramp_omega) / kDt;
-      s_fric_prev_ramp_omega = fric_ref_omega;
-
-      if (s_fric_stopping && fric_ref_omega <= kFricStopCutoffRadS)
+      if (s_fric_target_omega <= kFricStopCutoffRadS)
       {
         ForceStopFriction();
-        fric_ref_omega = 0.0f;
+        s_fric_ramp.value = coast_omega;
+        s_fric_prev_ramp_omega = coast_omega;
       }
       else
       {
+        if (s_fric_target_omega < s_fric_ramp.value)
+        {
+          // 目标降低时不施加负加速度前馈或主动减速斜坡，由 0 A 自然滑行回落
+          s_fric_ramp.value = s_fric_target_omega;
+          s_fric_prev_ramp_omega = s_fric_target_omega;
+          fric_ref_omega = s_fric_target_omega;
+        }
+        else
+        {
+          fric_ref_omega = MotionRampUpdate(&s_fric_ramp, s_fric_target_omega,
+                                            kFricRampRiseRateRadS2,
+                                            kFricRampRiseRateRadS2, kDt);
+        }
+        float ref_accel =
+            fmaxf(0.0f, (fric_ref_omega - s_fric_prev_ramp_omega) / kDt);
+        s_fric_prev_ramp_omega = fric_ref_omega;
+
         bool sat_l = StepSingleWheel(&s_fric_left, &fric_l_snap, fric_ref_omega,
                                      ref_accel, s_fric_cur_max, &fric_cur_l);
         bool sat_r = StepSingleWheel(&s_fric_right, &fric_r_snap,
                                      fric_ref_omega, ref_accel, s_fric_cur_max,
                                      &fric_cur_r);
         fric_cur_sat = sat_l || sat_r;
-        fric_ready = !s_fric_stopping && goal > 10.0f &&
-                     (fabsf(fric_l_omega - goal) <= kFricReadyTolRadS) &&
-                     (fabsf(fric_r_omega - goal) <= kFricReadyTolRadS);
+        fric_ready = (s_fric_target_omega > 10.0f) &&
+                     (fabsf(fric_l_omega - s_fric_target_omega) <=
+                      kFricReadyTolRadS) &&
+                     (fabsf(fric_r_omega - s_fric_target_omega) <=
+                      kFricReadyTolRadS);
       }
     }
     else
     {
       DjiMotorDisable(&s_fric_left);
       DjiMotorDisable(&s_fric_right);
-      s_fric_ramp.value = 0.0f;
-      s_fric_prev_ramp_omega = 0.0f;
+      s_fric_ramp.value = coast_omega;
+      s_fric_prev_ramp_omega = coast_omega;
     }
 
     DjiMotor *fric_group[2] = {&s_fric_left, &s_fric_right};
@@ -922,6 +941,10 @@ static void BringupUpperTask(void *argument)
       if (fric_cur_sat)
       {
         status |= (uint16_t)kUpperStatusCurSat;
+      }
+      if (fric_avail)
+      {
+        status |= (uint16_t)kUpperStatusFricAvail;
       }
 
       BringupUpperTelemetryFrame frame;

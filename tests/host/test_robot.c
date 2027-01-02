@@ -2385,6 +2385,117 @@ static void TestDt7OnlyNoKeyMouseMode(void)
   assert(!g_test_robot.input.fire_single_pulse);
 }
 
+static void TestFrictionCoastOnlyNoActiveBrakingAndOnlineGate(void)
+{
+  SetupRobot();
+  g_test_robot.tuning.shoot.friction_ramp_rise_rate = 600.0f;
+  g_test_robot.tuning.shoot.friction_ramp_fall_rate = 800.0f;
+  HostSetTick(100U);
+
+  /* 1. Sync ramp at steady 650 rad/s (SW1 Down -> Mid) so frozen plant does not wind LESO z2 */
+  float fric_rpm = RadSToRpm(g_test_robot.shoot_cfg.friction_omega);
+  HostAdvanceTick(1U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+
+  for (int t = 0; t < 10; ++t)
+  {
+    HostAdvanceTick(1U);
+    FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+    FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(g_test_robot.friction_ready);
+
+  /* 2. Overspeed (720 > 650 rad/s): strictly zero negative braking current */
+  float over_rpm = RadSToRpm(720.0f);
+  HostAdvanceTick(1U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, over_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.friction_motors[kAppFrictionLeft].state.given_current >=
+         0.0f);
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionLeft].state.given_current,
+               0.0f, 1e-6f));
+  assert(NearF(g_test_robot.friction_motors[kAppFrictionRight].state.given_current,
+               0.0f, 1e-6f));
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 0U) == 0);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 1U) == 0);
+
+  /* 3. Command SW1 Down (with SW2 Mid): immediate 0 A coast-to-stop */
+  HostAdvanceTick(1U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(!g_test_robot.friction_ready);
+  assert(!g_test_robot.friction_motors[kAppFrictionLeft].state.is_enabled);
+  assert(!g_test_robot.friction_motors[kAppFrictionRight].state.is_enabled);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 0U) == 0);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 1U) == 0);
+
+  /* 4. Re-enable while coasting at 400 rad/s -> ramp starts at ~400 rad/s, >= 0 A */
+  float coast_rpm = RadSToRpm(400.0f);
+  HostAdvanceTick(1U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, coast_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwDown, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(NearF(g_test_robot.friction_ramp.value, 400.0f, 1.0f));
+
+  HostAdvanceTick(1U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, coast_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.friction_ramp.value >= 400.0f - 1.0f);
+  assert(g_test_robot.friction_ramp.value < 405.0f);
+  assert(g_test_robot.friction_motors[kAppFrictionLeft].state.given_current >=
+         0.0f);
+
+  /* 5. Single friction wheel offline -> 0 A, no global E-STOP, auto-recovers */
+  uint8_t rx[8];
+  for (int t = 0; t < 20; ++t)
+  {
+    HostAdvanceTick(10U);
+    FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+    BuildDjiRxFrame(0U, (int16_t)coast_rpm, 0, 30U, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x201U, rx);
+    BuildDmRxFrame(0x01U, 1U, 0.0f, 0.0f, 0.0f, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan2, 0x11U, rx);
+    BuildDmRxFrame(0x02U, 1U, 0.0f, 0.0f, 0.0f, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan3, 0x12U, rx);
+    BuildDmRxFrame(0x03U, 1U, 0.0f, 0.0f, 0.0f, rx);
+    RobotCtrlOnCanRx(&g_test_robot, &s_fdcan1, 0x13U, rx);
+    RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+    RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+    RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  }
+  assert(!PeripheralManagerIsEmergencyStopped());
+  assert(!g_test_robot.friction_ready);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 0U) == 0);
+  assert(DecodeDjiSlot(s_can_log.friction_group.data, 1U) == 0);
+
+  HostAdvanceTick(10U);
+  FeedAllMotorsNormal(0.0f, 0.0f, 0.0f, fric_rpm, 0.0f, 0.0f);
+  FeedDt7(0, 0, 0, 0, kRcSwMid, kRcSwMid, 0, 0, 0, 0, 0, 0U);
+  RobotCtrlStepManager(&g_test_robot, &g_referee, HAL_GetTick());
+  RobotCtrlParseInput(&g_test_robot, &g_dt7_object, 0.001f, HAL_GetTick());
+  RobotCtrlStepShoot(&g_test_robot, &g_referee, 0.001f, HAL_GetTick());
+  assert(g_test_robot.friction_motors[kAppFrictionLeft].state.is_enabled);
+  assert(g_test_robot.friction_motors[kAppFrictionRight].state.is_enabled);
+}
+
 int main(void)
 {
   TestSafeStartupAndRcOffline();
@@ -2411,5 +2522,6 @@ int main(void)
   TestYawSoftLimitBlocksSpinAndClampsBothModes();
   TestEncoderOnlyFollowDecouplingNoRunaway();
   TestDt7OnlyNoKeyMouseMode();
+  TestFrictionCoastOnlyNoActiveBrakingAndOnlineGate();
   return 0;
 }

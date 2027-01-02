@@ -181,7 +181,8 @@
           "FRIC_TRIP",
           "DM_FLT",
           "TRQ_SAT",
-          "CUR_SAT"
+          "CUR_SAT",
+          "FRIC_AVAIL"
         ]
       }
     },
@@ -451,7 +452,7 @@
     },
     {
       "id": "cmd_fric_stop",
-      "name": "摩擦轮软停机",
+      "name": "摩擦轮归零滑行停机",
       "group": "双摩擦轮 LADRC",
       "kind": "trigger",
       "color": "warning",

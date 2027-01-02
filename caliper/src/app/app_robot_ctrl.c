@@ -2054,87 +2054,85 @@ void RobotCtrlStepShoot(RobotSystem *sys, const RefereeObject *referee,
                               fric_snaps[kAppFrictionRight].temperature);
   sys->shoot_max_temp_c = fmaxf(fric_max_temp, dial_temp);
 
-  // 1. 摩擦轮双机联锁与无减速箱 M3508 LADRC 闭环
+  // 1. 摩擦轮双机在线门控与无减速箱 M3508 单向驱动 LADRC 闭环（禁止负电流主动刹车）
   bool fric_healthy =
       StateIsReady(fric_snaps[kAppFrictionLeft].guard_state) &&
       StateIsReady(fric_snaps[kAppFrictionRight].guard_state);
+  float left_omega =
+      fric_snaps[kAppFrictionLeft].omega /
+      SafeRatio(
+          sys->motor_map.shoot_friction[kAppFrictionLeft].reduction_ratio);
+  float right_omega =
+      fric_snaps[kAppFrictionRight].omega /
+      SafeRatio(
+          sys->motor_map.shoot_friction[kAppFrictionRight].reduction_ratio);
+  float coast_omega =
+      fric_healthy ? fmaxf(0.0f, fminf(left_omega, right_omega)) : 0.0f;
 
-  bool fric_cmd_on = friction_active && input.friction_enabled && fric_healthy;
+  bool fric_cmd_on = friction_active && input.friction_enabled &&
+                     fric_healthy && (sys->shoot_cfg.friction_omega > 2.0f);
   float fric_target_omega = 0.0f;
 
-  if (!friction_active || !fric_healthy)
+  if (!fric_cmd_on)
   {
     for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
     {
       DjiMotorDisable(&sys->friction_motors[i]);
       DjiMotorSetLadrcFeedforward(&sys->friction_motors[i], 0.0f, 0.0f, 0.0f);
     }
-    sys->friction_ramp.value = 0.0f;
-    sys->prev_friction_target_omega = 0.0f;
+    sys->friction_ramp.value = coast_omega;
+    sys->prev_friction_target_omega = coast_omega;
     sys->friction_ready = false;
   }
   else
   {
     float prev_fric_omega = sys->prev_friction_target_omega;
-    float target = fric_cmd_on ? sys->shoot_cfg.friction_omega : 0.0f;
-    fric_target_omega = MotionRampUpdate(
-        &sys->friction_ramp, target, scfg->friction_ramp_rise_rate,
-        scfg->friction_ramp_fall_rate, dt);
-    sys->prev_friction_target_omega = fric_target_omega;
-    float fric_ref_accel =
-        (dt > 0.0f && isfinite(dt))
-            ? ((fric_target_omega - prev_fric_omega) / dt)
-            : 0.0f;
-
-    if (fric_cmd_on || fabsf(fric_target_omega) > 5.0f)
+    float target = sys->shoot_cfg.friction_omega;
+    if (target < sys->friction_ramp.value)
     {
-      for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
-      {
-        if (StateIsReady(fric_snaps[i].guard_state) &&
-            !StateIsEnabled(fric_snaps[i].guard_state))
-        {
-          (void)DjiMotorEnable(&sys->friction_motors[i]);
-        }
-        float red = SafeRatio(sys->motor_map.shoot_friction[i].reduction_ratio);
-        DjiMotorSetLadrcFeedforward(&sys->friction_motors[i], 0.0f,
-                                    fric_ref_accel * red, 0.0f);
-        sys->friction_motors[i].state.given_omega = fric_target_omega * red;
-        DjiMotorCurrentCalculateWithFeedback(&sys->friction_motors[i],
-                                             fric_snaps[i].continuous_angle,
-                                             fric_snaps[i].omega);
-        float limit =
-            kDjiM3508MotorCurrentLimitA *
-            ComputeThermalDerateScale(fric_snaps[i].temperature,
-                                      scfg->friction_temp_warn_c,
-                                      scfg->friction_temp_max_c);
-        float clamped = MathClamp(sys->friction_motors[i].state.given_current,
-                                  -limit, limit);
-        sys->friction_motors[i].state.given_current = clamped;
-        DjiMotorTrackOutput(&sys->friction_motors[i], clamped);
-      }
+      sys->friction_ramp.value = target;
+      prev_fric_omega = target;
+      fric_target_omega = target;
     }
     else
     {
-      for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
+      fric_target_omega = MotionRampUpdate(
+          &sys->friction_ramp, target, scfg->friction_ramp_rise_rate,
+          scfg->friction_ramp_rise_rate, dt);
+    }
+    sys->prev_friction_target_omega = fric_target_omega;
+    float fric_ref_accel =
+        (dt > 0.0f && isfinite(dt))
+            ? fmaxf(0.0f, (fric_target_omega - prev_fric_omega) / dt)
+            : 0.0f;
+
+    for (uint8_t i = 0U; i < (uint8_t)kAppFrictionCount; ++i)
+    {
+      if (StateIsReady(fric_snaps[i].guard_state) &&
+          !StateIsEnabled(fric_snaps[i].guard_state))
       {
-        DjiMotorDisable(&sys->friction_motors[i]);
-        DjiMotorSetLadrcFeedforward(&sys->friction_motors[i], 0.0f, 0.0f, 0.0f);
+        (void)DjiMotorEnable(&sys->friction_motors[i]);
       }
-      sys->friction_ramp.value = 0.0f;
-      sys->prev_friction_target_omega = 0.0f;
+      float red = SafeRatio(sys->motor_map.shoot_friction[i].reduction_ratio);
+      DjiMotorSetLadrcFeedforward(&sys->friction_motors[i], 0.0f,
+                                  fric_ref_accel * red, 0.0f);
+      sys->friction_motors[i].state.given_omega = fric_target_omega * red;
+      DjiMotorCurrentCalculateWithFeedback(&sys->friction_motors[i],
+                                           fric_snaps[i].continuous_angle,
+                                           fric_snaps[i].omega);
+      float limit =
+          kDjiM3508MotorCurrentLimitA *
+          ComputeThermalDerateScale(fric_snaps[i].temperature,
+                                    scfg->friction_temp_warn_c,
+                                    scfg->friction_temp_max_c);
+      float clamped =
+          MathClamp(sys->friction_motors[i].state.given_current, 0.0f, limit);
+      sys->friction_motors[i].state.given_current = clamped;
+      DjiMotorTrackOutput(&sys->friction_motors[i], clamped);
     }
 
-    float left_omega =
-        fric_snaps[kAppFrictionLeft].omega /
-        SafeRatio(
-            sys->motor_map.shoot_friction[kAppFrictionLeft].reduction_ratio);
-    float right_omega =
-        fric_snaps[kAppFrictionRight].omega /
-        SafeRatio(
-            sys->motor_map.shoot_friction[kAppFrictionRight].reduction_ratio);
-
     sys->friction_ready =
-        fric_cmd_on && (left_omega >= scfg->friction_min_fire_omega) &&
+        (left_omega >= scfg->friction_min_fire_omega) &&
         (right_omega >= scfg->friction_min_fire_omega) &&
         (fabsf(left_omega - sys->shoot_cfg.friction_omega) <=
          scfg->friction_ready_tolerance) &&
